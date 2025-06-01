@@ -1,0 +1,86 @@
+﻿@page "/Report/Detail/{Id:int}"
+
+@inject ReportRepository _reportRepository
+@inject NavigationManager Navigation
+@using System.Globalization
+
+<h3 class="mb-4">🛠️ รายละเอียดการแจ้งปัญหา</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center my-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-muted mt-2">กำลังโหลดข้อมูล...</p>
+    </div>
+}
+else if (Report == null)
+{
+    <div class="alert alert-danger text-center">
+        <i class="bi bi-x-circle me-2"></i> ไม่พบข้อมูลการแจ้งปัญหา
+    </div>
+}
+else
+{
+    <div class="card shadow-sm border-0 rounded-4 p-4">
+        <h4 class="mb-3">@Report.Title</h4>
+        <p class="text-muted">@Report.Description</p>
+
+        <div class="mb-2">
+            <strong>สถานะ:</strong>
+            <span class="badge @(Report.Status ? "bg-success" : "bg-warning") fs-6 px-3 py-1">
+                @(Report.Status ? "✅ แก้ไขแล้ว" : "⚠️ ยังไม่แก้ไข")
+            </span>
+        </div>
+
+        <div class="mb-2">
+            <strong>วันที่แจ้ง:</strong> @Report.CreatedAt.ToString("d MMMM yyyy เวลา HH:mm", new CultureInfo("th-TH"))
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Report.ImageUrls))
+        {
+            var images = Report.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries);
+            if (images.Length > 0)
+            {
+                <div class="mb-3">
+                    <strong>รูปภาพประกอบ:</strong>
+                    <div class="row row-cols-2 row-cols-md-4 g-2 mt-2">
+                        @foreach (var img in images)
+                        {
+                            <div class="col">
+                                <img src="@img"
+                                     alt="รูปปัญหา"
+                                     class="img-thumbnail rounded shadow-sm"
+                                     style="height: 110px; object-fit: cover; width: 100%;" />
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+
+        <div class="mt-4">
+            <button class="btn btn-outline-secondary" @onclick="BackToList">
+                <i class="bi bi-arrow-left me-1"></i> กลับไปหน้ารายการแจ้งปัญหา
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private IssueReport? Report;
+    private bool IsLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Report = await _reportRepository.GetAsync(Id);
+        IsLoading = false;
+    }
+
+    void BackToList()
+    {
+        Navigation.NavigateTo("MyReport/List");
+    }
+}

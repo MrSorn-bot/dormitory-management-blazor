@@ -1,0 +1,191 @@
+﻿@page "/MonthlyBill/Create/{roomRentalId:int}"
+@inject RoomRentalRepository _roomRentalRepository
+@inject MonthlyBillRepository _monthlyBillRepository
+@inject NavigationManager _nav
+@inject IJSRuntime _js
+
+<h3 class="mb-4">สร้างบิลใหม่</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="images/loading.gif" alt="Loading..." />
+    </div>
+}
+else if (Rental == null)
+{
+    <div class="alert alert-danger">ไม่พบข้อมูลการเช่าห้องที่ระบุ</div>
+    <button class="btn btn-secondary ms-2" type="button" @onclick="GoBack" disabled="@isSubmitting">
+        <i class="bi bi-arrow-left-circle"></i> ย้อนกลับ
+    </button>
+}
+else
+{
+    <div class="card p-4 shadow-sm">
+        <h5>ข้อมูลห้อง</h5>
+        <p><strong>ผู้เช่า:</strong> @Rental.User?.FirstName @Rental.User?.Lastname</p>
+        <p><strong>ห้อง:</strong> @Rental.Room?.RoomNumber</p>
+        <p><strong>ประเภท:</strong> @Rental.Room?.RoomType?.TypeName</p>
+        <p><strong>ราคาเช่า:</strong> @Rental.Room?.RoomType?.PricePerMonth?.ToString("N2") บาท</p>
+
+        <hr />
+
+        <EditForm Model="billInput" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <div class="mb-3">
+                <label>วันที่บิล</label>
+                <InputDate @bind-Value="billInput.BillDate" class="form-control" />
+            </div>
+
+            <div class="mb-3">
+                <label>ค่าน้ำ (บาท)</label>
+                <InputNumber @bind-Value="billInput.WaterBill" class="form-control" />
+            </div>
+
+            <div class="mb-3">
+                <label>ค่าไฟ (บาท)</label>
+                <InputNumber @bind-Value="billInput.ElectricityBill" class="form-control" />
+            </div>
+
+            <div class="mb-3">
+                <label>ค่าเช่าห้อง (บาท)</label>
+                <InputNumber @bind-Value="billInput.RoomRent" class="form-control" disabled />
+            </div>
+
+            <div class="mb-3">
+                <label>ลายเซ็นผู้ออกบิล</label>
+                <InputFile OnChange="UploadSignature" accept="image/*" />
+                @if (!string.IsNullOrEmpty(PreviewSignature))
+                {
+                    <div class="mt-2">
+                        <img src="@PreviewSignature" style="height: 80px;" />
+                    </div>
+                }
+            </div>
+
+            <button class="btn btn-success" type="submit" disabled="@isSubmitting">
+                <i class="bi bi-check-circle"></i> @(isSubmitting ? "กำลังบันทึก..." : "บันทึกบิล")
+            </button>
+
+            <button class="btn btn-secondary ms-2" type="button" @onclick="GoBack" disabled="@isSubmitting">
+                <i class="bi bi-arrow-left-circle"></i> ย้อนกลับ
+            </button>
+        </EditForm>
+
+        @if (CreatedBill != null)
+        {
+            <div class="alert alert-success mt-4">
+                ✅ สร้างบิลสำเร็จแล้ว<br />
+                <strong>เลขที่บิล:</strong> @CreatedBill.BillNumber<br />
+                <strong>ยอดรวม:</strong> @CreatedBill.Amount.ToString("N2") บาท
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int roomRentalId { get; set; }
+
+    private RoomRental? Rental;
+    private MonthlyBill billInput = new();
+    private MonthlyBill? CreatedBill;
+
+    private bool IsLoading = true;
+    private bool isSubmitting = false;
+
+    private IBrowserFile? SignatureFile;
+    private string? PreviewSignature;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Rental = await _roomRentalRepository.Get(roomRentalId);
+        if (Rental != null && Rental.Room?.RoomType?.PricePerMonth is decimal price)
+        {
+            billInput.RoomRent = price;
+            billInput.BillDate = DateTime.Today;
+        }
+        IsLoading = false;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        isSubmitting = true;
+
+        try
+        {
+            string? signatureUrl = null;
+
+            if (SignatureFile != null)
+            {
+                using var stream = SignatureFile.OpenReadStream();
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+
+                var result = await _monthlyBillRepository.SaveImagesAsync(
+                    new List<(IBrowserFile, byte[])> { (SignatureFile, bytes) });
+
+                signatureUrl = result.FirstOrDefault();
+            }
+
+            var bill = await _monthlyBillRepository.GenerateMonthlyBillAsync(
+                roomRentalId,
+                billInput.WaterBill,
+                billInput.ElectricityBill,
+                billInput.BillDate,
+                signatureUrl
+            );
+
+            if (bill != null)
+            {
+                CreatedBill = bill;
+                await _js.InvokeVoidAsync("alert", $"✅ สร้างบิลสำเร็จ\nเลขที่บิล: {bill.BillNumber}");
+                _nav.NavigateTo("MonthlyBill/CreateList");
+                return;
+            }
+
+            await _js.InvokeVoidAsync("alert", "⚠️ ไม่สามารถสร้างบิลได้ (อาจมีบิลของเดือนนี้แล้ว)");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Error: {ex.Message}");
+            await _js.InvokeVoidAsync("alert", "❌ เกิดข้อผิดพลาดในการบันทึกบิล");
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private async Task UploadSignature(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        var allowed = new[] { ".jpg", ".jpeg", ".png", ".webp" };
+
+        if (!allowed.Contains(ext))
+        {
+            await _js.InvokeVoidAsync("alert", "⚠️ รองรับเฉพาะ JPG, PNG, WEBP");
+            return;
+        }
+
+        if (file.Size > 2 * 1024 * 1024)
+        {
+            await _js.InvokeVoidAsync("alert", "⚠️ ไฟล์ลายเซ็นต้องไม่เกิน 2MB");
+            return;
+        }
+
+        SignatureFile = file;
+
+        using var stream = file.OpenReadStream();
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        var base64 = Convert.ToBase64String(ms.ToArray());
+
+        PreviewSignature = $"data:{file.ContentType};base64,{base64}";
+    }
+
+    private void GoBack() => _nav.NavigateTo("MonthlyBill/CreateList");
+}

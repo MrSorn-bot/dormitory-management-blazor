@@ -1,0 +1,147 @@
+﻿@page "/MyRentalRequest/ConFirm/{Id:int}"
+@inject RoomRepository _roomRepository
+@inject RentalRequestRepository _rentalRequestRepository
+@inject RoomRentalRepository _roomRentalRepository
+@inject IJSRuntime _JS
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider _authProvider
+
+@using System.Globalization
+
+<PageTitle>ยืนยันคำขอเช่าห้อง</PageTitle>
+
+@if (IsProcessing)
+{
+    <div class="position-fixed top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-light bg-opacity-75" style="z-index: 1000;">
+        <div class="spinner-border text-warning mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
+        <h5 class="text-secondary">กำลังโหลดข้อมูล...</h5>
+    </div>
+}
+else if (Request == null)
+{
+    <div class="alert alert-danger mt-5 text-center">
+        ไม่พบข้อมูลคำขอเช่า
+    </div>
+}
+else
+{
+    <div class="container py-4">
+        <div class="card shadow-lg border-0 rounded-4">
+            <div class="card-header bg-dark text-white text-center position-relative py-4">
+                <h2 class="fw-bold">ยืนยันคำขอเช่าห้อง</h2>
+                <a href="/myrequests" class="btn btn-warning btn-sm rounded-circle position-absolute top-50 start-0 translate-middle-y ms-3" title="กลับ">
+                    <i class="bi bi-arrow-left"></i>
+                </a>
+            </div>
+
+            <div class="card-body bg-light p-4">
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <h5><strong>ผู้เช่า:</strong> @($"{Request.User?.Prefix} {Request.User?.FirstName} {Request.User?.Lastname}")</h5>
+                        <p><strong>วันที่ต้องการเริ่ม:</strong> @Request.RequestedStartDate.ToString("dd/MM/yyyy", thCulture)</p>
+                        <p><strong>จำนวนผู้เข้าพัก:</strong> @Request.NumberOfTenants คน</p>
+                        <p><strong>สถานะ:</strong> <span class="badge @GetStatusClass(Request.Status)">@Request.Status</span></p>
+                    </div>
+                    <div class="col-md-6">
+                        <h5><strong>ห้อง:</strong> @Request.Room?.RoomNumber</h5>
+                        <p><strong>ประเภทห้อง:</strong> @Request.Room?.RoomType?.TypeName</p>
+                        <p><strong>ราคา/เดือน:</strong> @($"{Request.Room?.RoomType?.PricePerMonth ?? 0:C}")</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card-footer bg-white py-4 d-flex justify-content-between align-items-center px-4 flex-wrap gap-3">
+                <div class="d-flex gap-3">
+                    @if (Request.Status == "Approved")
+                    {
+                        <span class="text-success fw-bold">คำขอนี้ได้รับการอนุมัติแล้ว</span>
+                    }
+                    else if (Request.Status == "Cancelled")
+                    {
+                        <span class="text-danger fw-bold">คำขอนี้ถูกยกเลิกแล้ว</span>
+                    }
+                    else
+                    {
+                        <span class="text-warning fw-bold">สถานะ: @Request.Status</span>
+                    }
+
+                    <a href="/myrequests" class="btn btn-secondary px-4">
+                        <i class="bi bi-arrow-left me-2"></i>กลับหน้ารายการของฉัน
+                    </a>
+                </div>
+
+                @if (Request.Status == "Pending")
+                {
+                    <div>
+                        <button class="btn btn-outline-danger px-4" @onclick="DeleteRequest">
+                            <i class="bi bi-trash3 me-2"></i>ยกเลิกคำขอ
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <div>
+                        <button class="btn btn-outline-danger px-4" @onclick="DeleteRequest">
+                            <i class="bi bi-trash3 me-2"></i>ลบประวัติคำขอ
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsUser { get; set; }
+    private bool IsAdmin { get; set; }
+    private bool IsProcessing { get; set; } = true;
+    private RentalRequest? Request { get; set; }
+
+    [Parameter] public int Id { get; set; }
+
+    private readonly CultureInfo thCulture = new("th-TH");
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await _authProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        IsUser = user.IsInRole("User");
+        IsAdmin = user.IsInRole("Admin");
+
+        await LoadRequest();
+        IsProcessing = false;
+    }
+
+    private async Task LoadRequest()
+    {
+        Request = await _rentalRequestRepository.GetByIdWithDetailsAsync(Id);
+        if (Request == null)
+        {
+            Navigation.NavigateTo("/myrequests");
+        }
+    }
+
+    private async Task DeleteRequest()
+    {
+        if (!IsAdmin && !IsUser || Request == null)
+            return;
+
+        var confirmed = await _JS.InvokeAsync<bool>("confirm", "คุณแน่ใจหรือไม่ว่าต้องการลบคำขอนี้?");
+        if (!confirmed)
+            return;
+
+        await _rentalRequestRepository.DeleteAsync(Request.Id);
+        await _JS.InvokeVoidAsync("alert", "ลบคำขอเรียบร้อยแล้ว");
+        Navigation.NavigateTo("/myrequests");
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Approved" => "bg-success text-white",
+        "Pending" => "bg-warning text-dark",
+        "Rejected" => "bg-danger text-white",
+        "Cancelled" => "bg-secondary text-white",
+        _ => "bg-light text-dark"
+    };
+}

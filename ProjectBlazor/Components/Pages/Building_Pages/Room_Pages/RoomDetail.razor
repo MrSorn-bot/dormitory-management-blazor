@@ -1,0 +1,105 @@
+﻿@page "/room/detail/{RoomId:int}/{FloorId:int}"
+@inject RoomRepository _roomRepo
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+
+<h2 class="mt-4 mb-4 text-primary fw-bold">รายละเอียดห้องพักหมายเลข @Room?.RoomNumber</h2>
+
+@if (IsLoading)
+{
+    <div class="text-center mt-5">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else if (Room != null)
+{
+    <div class="card shadow-lg p-4 border-0 rounded-4">
+        <div class="row align-items-center">
+            <div class="col-md-6 text-center mb-4 mb-md-0">
+                @if (!string.IsNullOrWhiteSpace(Room.RoomType?.ImageUrls))
+                {
+                    var imageUrls = Room.RoomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+                    foreach (var url in imageUrls)
+                    {
+                        <img src="@url" class="img-thumbnail m-2" style="width:160px; height:110px; object-fit:cover;" />
+                    }
+                }
+                else
+                {
+                    <p class="text-muted fs-5">ไม่มีรูปภาพของห้องพักประเภทนี้</p>
+                }
+            </div>
+            <div class="col-md-6">
+                <h3 class="fw-bold text-secondary mb-3">ห้องหมายเลข @Room.RoomNumber</h3>
+
+                <p class="fs-5 mb-2"><strong>ชั้นที่:</strong> <span class="text-dark">@Room.FloorNumber</span></p>
+                <p class="fs-5 mb-2"><strong>ประเภทห้องพัก:</strong> <span class="text-dark">@Room.RoomType?.TypeName</span></p>
+                <p class="fs-5 mb-2"><strong>ค่าเช่ารายเดือน:</strong> <span class="text-success fw-bold">@($"{Room.RoomType?.PricePerMonth:N0} บาท/เดือน")</span></p>
+
+                <p class="fs-5 mb-2">
+                    <strong>สถานะห้องพัก:</strong>
+                    @if (Room.IsAvailable)
+                    {
+                        <span class="badge bg-success fs-6">ว่าง</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-danger fs-6">ไม่ว่าง</span>
+                    }
+                </p>
+
+                @if (!string.IsNullOrWhiteSpace(Room.RoomType?.Description))
+                {
+                    <p class="fs-5 mt-3"><strong>รายละเอียดเพิ่มเติม:</strong></p>
+                    <p class="text-muted fs-6">@Room.RoomType.Description</p>
+                }
+
+                <div class="mt-4 d-flex flex-wrap gap-3">
+                    <button class="btn btn-secondary btn-lg" @onclick="GoBack">
+                        <i class="bi bi-arrow-left me-1"></i> กลับหน้าชั้น
+                    </button>
+
+                    <button class="btn btn-warning btn-lg" @onclick="EditRoom">
+                        <i class="bi bi-pencil-square me-1"></i> แก้ไขข้อมูลห้อง
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="alert alert-danger text-center mt-5">
+        <i class="bi bi-exclamation-circle-fill me-2"></i> ไม่พบข้อมูลห้องพักที่ระบุ
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int FloorId { get; set; }
+
+    [Parameter]
+    public int RoomId { get; set; }
+
+    private Room? Room;
+    private bool IsLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        Room = await _roomRepo.GetRoomWithDetailsAsync(RoomId); // ต้องแน่ใจว่าเมธอดนี้มีการโหลด RoomType ด้วย
+
+        IsLoading = false;
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"floor/detail/{FloorId}");
+    }
+
+    private void EditRoom()
+    {
+        Navigation.NavigateTo($"room/edit/{RoomId}");
+    }
+}

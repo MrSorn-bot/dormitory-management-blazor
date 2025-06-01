@@ -1,0 +1,154 @@
+﻿@page "/home/buildingDetail/{Id:int}"
+@inject BuildingRepository _buildingRepository
+@inject FloorRepository _floorRepository
+@inject IJSRuntime _JS
+@inject NavigationManager _navigationManager
+
+@if (IsProcessing)
+{
+    <div class="d-flex justify-content-center align-items-center vh-100 bg-white">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else
+{
+    <div class="container mt-4">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb bg-white px-3 py-2 rounded shadow-sm">
+                <li class="breadcrumb-item"><a href="">หน้าหลัก</a></li>
+                <li class="breadcrumb-item active" aria-current="page">ชั้นของอาคาร @BuildingName</li>
+            </ol>
+        </nav>
+
+        <div class="card shadow-lg border-0">
+
+            @* แสดง Carousel ถ้ามีรูป *@
+            @if (!string.IsNullOrWhiteSpace(building.ImageUrls))
+            {
+                var imageUrls = building.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+                if (imageUrls.Any())
+                {
+                    <div id="buildingCarousel" class="carousel slide mb-3" data-bs-ride="carousel">
+                        <div class="carousel-inner">
+                            @for (int i = 0; i < imageUrls.Count; i++)
+                            {
+                                <div class="carousel-item @(i == 0 ? "active" : "")">
+                                    <img src="@imageUrls[i]" class="d-block w-100 rounded" style="max-height: 350px; object-fit: cover;" alt="ภาพอาคาร @(i + 1)" />
+                                </div>
+                            }
+                        </div>
+                        <button class="carousel-control-prev" type="button" data-bs-target="#buildingCarousel" data-bs-slide="prev">
+                            <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+                            <span class="visually-hidden">Previous</span>
+                        </button>
+                        <button class="carousel-control-next" type="button" data-bs-target="#buildingCarousel" data-bs-slide="next">
+                            <span class="carousel-control-next-icon" aria-hidden="true"></span>
+                            <span class="visually-hidden">Next</span>
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <img src="images/no-image.jpg" alt="ไม่มีภาพ" class="card-img-top img-fluid rounded-top" style="max-height: 350px; object-fit: cover;" />
+                }
+            }
+            else
+            {
+                <img src="images/no-image.jpg" alt="ไม่มีภาพ" class="card-img-top img-fluid rounded-top" style="max-height: 350px; object-fit: cover;" />
+            }
+
+            <div class="card-header bg-primary text-white text-center py-4 rounded-0">
+                <h2 class="mb-1"><i class="bi bi-building"></i> อาคาร: @BuildingName</h2>
+                <small class="text-white-50">จำนวนชั้นทั้งหมด: <strong>@NumberOfFloors</strong></small>
+            </div>
+
+            <div class="card-body bg-light rounded-bottom">
+                @if (!Floors.Any(f => f.Rooms != null && f.Rooms.Any()))
+                {
+                    <div class="alert alert-warning text-center w-100">
+                        ยังไม่มีห้องในอาคารนี้
+                    </div>
+                }
+
+                <div class="row g-4">
+                    @foreach (var floor in Floors.Where(f => f.Rooms != null && f.Rooms.Any()))
+                    {
+                        <div class="col-md-6 col-lg-4">
+                            <div class="card h-100 border-0 shadow-sm rounded-3">
+                                <div class="card-body d-flex flex-column">
+                                    <h5 class="card-title text-success mb-2">
+                                        <i class="bi bi-building-check"></i> ชั้นที่ @floor.FloorNumber
+                                    </h5>
+
+                                    <p class="card-text text-muted mb-3" title="จำนวนห้องทั้งหมดในชั้นนี้">
+                                        จำนวนห้อง: <strong>@floor.RoomCount</strong>
+                                    </p>
+
+                                    @if (floor.Rooms.All(r => !r.IsAvailable))
+                                    {
+                                        <div class="text-danger mb-2">ชั้นนี้เต็มแล้ว</div>
+                                    }
+
+                                    <div class="mt-auto d-flex justify-content-between gap-2">
+                                        <button class="btn btn-outline-info btn-sm flex-grow-1"
+                                                @onclick="() => NavigateToDetail(floor.Id)">
+                                            <i class="bi bi-info-circle"></i> รายละเอียด
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mt-3">
+                    <a href="/" class="btn btn-secondary">
+                        <i class="bi bi-arrow-left-circle me-2"></i> กลับไปยังหน้าหลัก
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private Building building { get; set; } = new();
+
+    private string BuildingName { get; set; } = string.Empty;
+    private int NumberOfFloors { get; set; } = 0;
+    private bool IsProcessing { get; set; } = true;
+    private List<Floor> Floors { get; set; } = new();
+
+    [Parameter]
+    public int Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        IsProcessing = true;
+
+        building = await _buildingRepository.GetAsync(Id);
+        if (building != null)
+        {
+            BuildingName = building.BuildingName;
+            NumberOfFloors = building.NumberOfFloor;
+        }
+        else
+        {
+            BuildingName = $"อาคาร #{Id}";
+            NumberOfFloors = 0;
+        }
+
+        await LoadFloorsAsync();
+        IsProcessing = false;
+    }
+
+    private async Task LoadFloorsAsync()
+    {
+        Floors = (await _floorRepository.GetFloorsWithRoomsByBuildingIdAsync(Id)).ToList();
+    }
+
+    private void NavigateToDetail(int floorId)
+    {
+        _navigationManager.NavigateTo($"home/floor/detail/{floorId}");
+    }
+}

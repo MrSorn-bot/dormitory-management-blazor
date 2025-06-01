@@ -1,0 +1,20 @@
+﻿@page "/Billing/PayFailed/{roomRentalId:int}"
+@inject NavigationManager Navigation
+
+<PageTitle>การชำระเงินล้มเหลว</PageTitle>
+
+<div class="text-center mt-5">
+    <h3 class="text-danger mb-3">⚠️ ไม่สามารถตรวจสอบสถานะการชำระเงินได้</h3>
+    <p>ระบบไม่สามารถยืนยันการชำระเงินของคุณได้ในขณะนี้</p>
+    <p>กรุณาติดต่อเจ้าหน้าที่ หรือกลับมาลองใหม่อีกครั้ง</p>
+    <button class="btn btn-secondary mt-3" @onclick="GoBack">กลับไปยังหน้าหลัก</button>
+</div>
+
+@code {
+    [Parameter] public int roomRentalId { get; set; }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"MyBilling/History/List/{roomRentalId}");
+    }
+}

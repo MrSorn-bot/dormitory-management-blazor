@@ -1,0 +1,146 @@
+﻿@implements IDisposable
+@inject NavigationManager NavigationManager
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="/">โปรเจกต์เบลเซอร์</a>
+    </div>
+</div>
+
+<input type="checkbox" title="เมนูนำทาง" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="nav flex-column">
+
+        <!-- 🌐 เมนูสำหรับทุกคน -->
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> หน้าแรก
+            </NavLink>
+        </div>
+
+        <AuthorizeView>
+            <Authorized Context="authContext">
+
+                <!-- 👤 เมนูสำหรับผู้ใช้ที่ล็อกอินแล้ว -->
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="myrequests">
+                        <span class="bi bi-file-earmark-text-nav-menu" aria-hidden="true"></span> คำขอของฉัน
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="MyRoomRental/List">
+                        <span class="bi bi-door-open-nav-menu" aria-hidden="true"></span> การเช่าของฉัน
+                    </NavLink>
+                </div>
+              
+
+                @if (authContext.User.IsInRole("Admin"))
+                {
+                    <!-- 🛠 เมนูแอดมิน -->
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="roomtype">
+                            <span class="bi bi-lock-nav-menu" aria-hidden="true"></span> ประเภทห้อง
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="building">
+                            <span class="bi bi-building-nav-menu" aria-hidden="true"></span> อาคาร
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="Request/List">
+                            <span class="bi bi-list-ul-nav-menu" aria-hidden="true"></span> คำขอทั้งหมด
+                        </NavLink>
+                    </div>
+                  
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="RoomRental/List">
+                            <span class="bi bi-person-lines-fill-nav-menu" aria-hidden="true"></span> รายการเช่าทั้งหมด
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="MonthlyBill/CreateList">
+                            <span class="bi bi-receipt-nav-menu" aria-hidden="true"></span> รายการบิลที่ต้องสร้าง
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="BillList">
+                            <span class="bi bi-receipt-nav-menu" aria-hidden="true"></span> รายการบิลทั้งหมด
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="Report/List">
+                            <span class="bi bi-exclamation-triangle-nav-menu" aria-hidden="true"></span> รายการปัญหา
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="Bill/UploadReceiptSignature" Match="NavLinkMatch.All">
+                            <span class="bi bi-pencil-square" aria-hidden="true"></span> อัปโหลดลายเซ็นรับเงิน
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="Billing/History/List">
+                            <span class="bi bi-receipt-cutoff-nav-menu" aria-hidden="true"></span> ประวัติบิล
+                        </NavLink>
+                    </div>
+                }
+                  <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="Request/History/List">
+                            <span class="bi bi-clock-history-nav-menu" aria-hidden="true"></span> ประวัติคำขอทั้งหมด
+                        </NavLink>
+                    </div>
+                <!-- 🔐 เมนูบัญชี -->
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="Account/Manage">
+                        <span class="bi bi-person-fill-nav-menu" aria-hidden="true"></span> @authContext.User.Identity?.Name
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <form action="Account/Logout" method="post">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                        <button type="submit" class="nav-link btn btn-link p-0">
+                            <span class="bi bi-box-arrow-left" aria-hidden="true"></span> ออกจากระบบ
+                        </button>
+                    </form>
+                </div>
+            </Authorized>
+
+            <NotAuthorized>
+                <!-- 🚪 เมนูสำหรับผู้ไม่ได้ล็อกอิน -->
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="Account/Register">
+                        <span class="bi bi-person-plus-nav-menu" aria-hidden="true"></span> สมัครสมาชิก
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="Account/Login">
+                        <span class="bi bi-box-arrow-in-right-nav-menu" aria-hidden="true"></span> เข้าสู่ระบบ
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</div>
+
+@code {
+    private string? currentUrl;
+
+    protected override void OnInitialized()
+    {
+        currentUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        NavigationManager.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        currentUrl = NavigationManager.ToBaseRelativePath(e.Location);
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+}

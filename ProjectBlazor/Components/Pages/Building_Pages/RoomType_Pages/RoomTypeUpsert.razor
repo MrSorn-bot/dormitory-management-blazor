@@ -1,0 +1,314 @@
+﻿@page "/roomtype/create"
+@page "/roomtype/update/{RoomTypeId:int}"
+
+@inject IWebHostEnvironment _webHostEnvironment
+@inject RoomTypeRepository _roomTypeRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _JS
+@attribute [Authorize]
+
+@if (IsProcessing)
+{
+    <!-- แสดงหน้าโหลดระหว่างประมวลผล -->
+    <div class="position-absolute w-75 h-75 d-flex flex-column align-items-center bg-white justify-content-center">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else
+{
+    <!-- กล่องฟอร์มหลัก -->
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-black bg-gradient ml-0 py-3">
+            <div class="row">
+                <div class="col-12 text-center">
+                    <h2 class="text-white py-2">@((RoomTypeId > 0 ? "แก้ไข" : "เพิ่ม") + " ประเภทห้อง")</h2>
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-4">
+            <EditForm Model="RoomType" OnValidSubmit="UpsertRoomType"
+                      AdditionalAttributes="@(new Dictionary<string, object> { { "enctype", "multipart/form-data" } })">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="border p-3 mt-4">
+                    <!-- ชื่อประเภทห้อง -->
+                    <div class="form-floating py-3 col-12">
+                        <InputText @bind-Value="RoomType.TypeName" class="form-control" id="TypeName" placeholder="ชื่อประเภทห้อง" />
+                        <label for="TypeName">ชื่อประเภทห้อง</label>
+                        <ValidationMessage For="@(() => RoomType.TypeName)" />
+                    </div>
+
+                    <!-- รายละเอียด -->
+                    <div class="form-floating py-3 col-12">
+                        <InputText @bind-Value="RoomType.Description" class="form-control" id="Description" placeholder="รายละเอียด" />
+                        <label for="Description">รายละเอียด</label>
+                        <ValidationMessage For="@(() => RoomType.Description)" />
+                    </div>
+
+                    <!-- ราคา -->
+                    <div class="form-floating py-3 col-12">
+                        <InputNumber @bind-Value="RoomType.PricePerMonth" class="form-control" id="PricePerMonth" placeholder="ราคา/เดือน" />
+                        <label for="PricePerMonth">ราคา/เดือน</label>
+                        <ValidationMessage For="@(() => RoomType.PricePerMonth)" />
+                    </div>
+
+                    <!-- อัปโหลดรูป -->
+                    <div class="form-floating py-3 col-12">
+                        <InputFile OnChange="LoadFiles" multiple accept=".png,.jpg,.jpeg" class="form-control" />
+                        @if (errors.Count > 0)
+                        {
+                            <h5 class="text-danger mt-2">รายการข้อผิดพลาด:</h5>
+                            <ul class="text-danger">
+                                @foreach (var error in errors)
+                                {
+                                    <li>@error</li>
+                                }
+                            </ul>
+                        }
+                        <label>อัปโหลดรูปภาพ</label>
+                        @if (!string.IsNullOrWhiteSpace(errorMessage))
+                        {
+                            <div class="text-danger mt-1">@errorMessage</div>
+                        }
+                    </div>
+
+                    <!-- รูปที่มีอยู่แล้ว -->
+                    @if (ExistingImages.Any())
+                    {
+                        <div class="row">
+                            @foreach (var url in ExistingImages)
+                            {
+                                <div class="col-md-3 py-2 position-relative">
+                                    <img src="@url" class="img-thumbnail" />
+                                    <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1"
+                                            @onclick="() => RemoveExistingImage(url)">
+                                        <i class="bi bi-x"></i>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <!-- แสดงตัวอย่างภาพที่อัปโหลดใหม่ -->
+                    <p>จำนวนรูปตัวอย่างที่เลือก: @Base64Images.Count</p>
+                    <p>จำนวนไฟล์ที่เลือก: @SelectedFiles.Count</p>
+
+                    @if (Base64Images.Any())
+                    {
+                        <div class="row">
+                            @for (int i = 0; i < Base64Images.Count; i++)
+                            {
+                                var index = i;
+                                <div class="col-md-3 py-2 position-relative">
+                                    <img src="@Base64Images[index]" class="img-thumbnail" />
+                                    <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1"
+                                            @onclick="() => RemovePreviewImage(index)">
+                                        <i class="bi bi-x"></i>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <!-- ปุ่มบันทึกและกลับ -->
+                    <div class="row mt-4">
+                        <div class="col-6 col-md-3">
+                            <button type="submit" class="btn btn-primary form-control" disabled="@IsProcessing">
+                                <i class="bi bi-floppy2-fill"></i> บันทึก
+                            </button>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <a href="roomtype" class="btn btn-secondary form-control" disabled="@IsProcessing">
+                                <i class="bi bi-arrow-bar-left"></i> กลับไปหน้ารายการ
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int RoomTypeId { get; set; }
+
+    // โมเดลประเภทห้อง
+    private RoomType RoomType { get; set; } = new RoomType();
+
+    private bool IsProcessing { get; set; } = true;
+
+    private List<(IBrowserFile file, byte[] content)> SelectedFiles { get; set; } = new();
+    private List<string> Base64Images { get; set; } = new();
+    private List<string> ExistingImages { get; set; } = new();
+
+    private const long MaxFileSize = 50 * 1024 * 1024; // 50MB
+    private int MaxAllowedFiles = 10;
+    public string errorMessage { get; set; } = "";
+    private List<string> errors = new();
+
+    // โหลดข้อมูลประเภทห้อง (ถ้ามี RoomTypeId)
+    protected override async Task OnInitializedAsync()
+    {
+        if (RoomTypeId > 0)
+        {
+            RoomType = await _roomTypeRepository.GetAsync(RoomTypeId);
+
+            if (!string.IsNullOrWhiteSpace(RoomType?.ImageUrls))
+            {
+                ExistingImages = RoomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+            }
+        }
+        else
+        {
+            RoomType = new RoomType();
+        }
+
+        IsProcessing = false;
+    }
+
+    // ลบรูปภาพที่มีอยู่แล้ว
+    private void RemoveExistingImage(string url)
+    {
+        ExistingImages.Remove(url);
+
+        var filePath = Path.Combine(_webHostEnvironment.WebRootPath, url.TrimStart('/'));
+        if (File.Exists(filePath))
+        {
+            try
+            {
+                File.Delete(filePath);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ไม่สามารถลบไฟล์: {filePath} - {ex.Message}");
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    // ลบรูปตัวอย่างที่เลือกใหม่
+    private void RemovePreviewImage(int index)
+    {
+        if (index >= 0 && index < Base64Images.Count)
+        {
+            Base64Images.RemoveAt(index);
+            if (index < SelectedFiles.Count)
+            {
+                SelectedFiles.RemoveAt(index);
+            }
+            StateHasChanged();
+        }
+    }
+
+    // โหลดและตรวจสอบไฟล์ที่อัปโหลด
+    public async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        errors.Clear();
+
+        var files = e.GetMultipleFiles(MaxAllowedFiles);
+        int totalSelectedCount = ExistingImages.Count + Base64Images.Count + files.Count;
+
+        if (totalSelectedCount > MaxAllowedFiles)
+        {
+            errors.Add($"คุณสามารถเลือกได้สูงสุด {MaxAllowedFiles} ไฟล์เท่านั้น (ตอนนี้เลือกไปแล้ว {ExistingImages.Count + Base64Images.Count} ไฟล์)");
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+
+        foreach (var file in files)
+        {
+            var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+
+            if (!allowedExtensions.Contains(ext))
+            {
+                errors.Add($"ไฟล์ {file.Name} มีนามสกุลไม่ถูกต้อง");
+                continue;
+            }
+
+            if (file.Size > MaxFileSize)
+            {
+                errors.Add($"ไฟล์ {file.Name} มีขนาดเกิน 50MB");
+                continue;
+            }
+
+            try
+            {
+                using var ms = new MemoryStream();
+                await file.OpenReadStream(MaxFileSize).CopyToAsync(ms);
+                var fileBytes = ms.ToArray();
+                var base64 = $"data:{file.ContentType};base64,{Convert.ToBase64String(fileBytes)}";
+
+                Base64Images.Add(base64);
+                SelectedFiles.Add((file, fileBytes));
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"ไฟล์ {file.Name} เกิดข้อผิดพลาด: {ex.Message}");
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // บันทึกหรืออัปเดตประเภทห้อง
+    private async Task UpsertRoomType()
+    {
+        IsProcessing = true;
+        errorMessage = string.Empty;
+
+        try
+        {
+            // ตรวจสอบชื่อซ้ำ
+            bool isDuplicate = await _roomTypeRepository.IsRoomTypeNameExists(RoomType.TypeName, RoomType.Id);
+            if (isDuplicate)
+            {
+                errorMessage = $"ชื่อประเภทห้อง '{RoomType.TypeName}' มีอยู่แล้ว";
+                await _JS.InvokeVoidAsync("Swal.fire", "ข้อผิดพลาด", errorMessage, "error");
+                IsProcessing = false;
+                return;
+            }
+
+            SelectedFiles ??= new();
+            ExistingImages ??= new();
+
+            var allImages = new List<string>(ExistingImages);
+
+            // อัปโหลดรูปใหม่
+            if (SelectedFiles.Any())
+            {
+                var uploadedPaths = await _roomTypeRepository.SaveImagesAsync(SelectedFiles);
+                allImages.AddRange(uploadedPaths);
+            }
+
+            RoomType.ImageUrls = allImages.Any() ? string.Join(';', allImages) : null;
+
+            // บันทึก
+            if (RoomType.Id == 0)
+            {
+                await _roomTypeRepository.CreateAsync(RoomType);
+            }
+            else
+            {
+                await _roomTypeRepository.UpdateAsync(RoomType);
+            }
+
+            await _JS.InvokeVoidAsync("Swal.fire", "สำเร็จ", "บันทึกประเภทห้องสำเร็จ", "success");
+            _navigationManager.NavigateTo("roomtype");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+            await _JS.InvokeVoidAsync("Swal.fire", "ข้อผิดพลาด", errorMessage, "error");
+        }
+        finally
+        {
+            IsProcessing = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+}

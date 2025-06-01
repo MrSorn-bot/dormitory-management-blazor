@@ -1,0 +1,75 @@
+﻿@page "/"
+
+@inject BuildingRepository _buildingRepository
+@inject NavigationManager _navigationManager
+
+<h1 class="text-center my-4">รายการอพาร์ตเมนต์ทั้งหมด</h1>
+
+<style>
+    .description-clamp {
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+</style>
+
+@if (buildings == null)
+{
+    <div class="text-center">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p>กำลังโหลดข้อมูลอาคาร...</p>
+    </div>
+}
+else if (!buildings.Any())
+{
+    <div class="text-center">
+        <p>ไม่พบข้อมูลอาคาร</p>
+    </div>
+}
+else
+{
+    <div class="container">
+        <div class="row">
+            @foreach (var building in buildings)
+            {
+                <div class="col-md-4 mb-4">
+                    <div class="card h-100 shadow-sm">
+
+                        @if (!string.IsNullOrWhiteSpace(building.ImageUrls))
+                        {
+                            var imageUrls = building.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+                            var previewImage = imageUrls.FirstOrDefault();
+                            if (!string.IsNullOrEmpty(previewImage))
+                            {
+                                <img src="@previewImage" alt="รูปอาคาร" class="card-img-top" style="height: 200px; object-fit: cover;" />
+                            }
+                        }
+
+                        <div class="card-body d-flex flex-column">
+                            <h5 class="card-title">@building.BuildingName</h5>
+                            <p class="card-text mb-1"><strong>จำนวนชั้น:</strong> @building.NumberOfFloor</p>
+                            <p class="card-text description-clamp">@building.Description</p>
+
+                            <div class="mt-auto">
+                                <a class="btn btn-outline-primary w-100" href="home/buildingDetail/@building.Id">
+                                    ดูรายละเอียด
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<Building> buildings { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        buildings = (await _buildingRepository.GetAllAsync()).ToList();
+    }
+}

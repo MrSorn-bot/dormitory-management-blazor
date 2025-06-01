@@ -1,0 +1,154 @@
+﻿@page "/RoomRental/List"
+
+@using System.Globalization
+@inject MonthlyBillRepository _monthlyBillRepository
+@inject RoomRentalRepository _roomRentalRepository
+@inject IJSRuntime _JS
+@inject AuthenticationStateProvider _authProvider
+
+@using System.Security.Claims
+
+<BsModal OnModalConfirmation="ConfirmDelete_Click"
+         ButtonBootstrapStyle="btn-danger"
+         ButtonText="ลบ"
+         Title="คุณแน่ใจหรือไม่ว่าต้องการยกเลิก/ลบการเช่านี้?">
+</BsModal>
+
+@if (IsProcessing)
+{
+    <div class="d-flex flex-column align-items-center justify-content-center vh-100">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+        <p class="mt-3 text-muted">กำลังโหลดข้อมูล...</p>
+    </div>
+}
+else
+{
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-dark text-white text-center py-3">
+            <h2>รายการห้องที่เช่า</h2>
+            <a href="MonthlyBill/CreateList" class="btn btn-success mb-3">
+                <i class="bi bi-file-earmark-plus"></i> ไปหน้าสร้างบิล
+            </a>
+            <p class="text-light">จำนวนรายการเช่าทั้งหมด: @Rentals.Count</p>
+        </div>
+
+        <div class="card-body p-4">
+            @if (Rentals.Any())
+            {
+                <table class="table table-hover align-middle text-center">
+                    <thead class="table-light">
+                        <tr>
+                            <th>หมายเลขห้อง</th>
+                            <th>ประเภทห้อง</th>
+                            <th>อาคาร</th>
+                            <th>เริ่มเช่า</th>
+                            <th>จำนวนผู้อยู่อาศัย</th>
+                            <th>วันครบกำหนด</th>
+                            <th>สถานะ</th>
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var req in Rentals)
+                        {
+                            var room = req.Room;
+                            var roomType = room?.RoomType;
+                            var building = room?.Floor?.Building;
+
+                            var roomTypeImage = !string.IsNullOrWhiteSpace(roomType?.ImageUrls)
+                                ? roomType.ImageUrls.Split(';')[0]
+                                : null;
+
+                            <tr>
+                                <td>@(room?.RoomNumber ?? "ไม่ระบุ")</td>
+
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(roomType?.ImageUrls))
+                                    {
+                                        var roomTypeImages = roomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries);
+                                        foreach (var img in roomTypeImages)
+                                        {
+                                            <img src="@img" alt="Room Type" class="img-thumbnail me-1 mb-1" style="width: 60px; height: 45px; object-fit: cover;" />
+                                        }
+                                    }
+                                    <div class="small text-muted">@roomType?.TypeName</div>
+                                </td>
+
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(building?.ImageUrls))
+                                    {
+                                        var buildingImages = building.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries);
+                                        foreach (var img in buildingImages)
+                                        {
+                                            <img src="@img" alt="Building" class="img-thumbnail me-1 mb-1" style="width: 60px; height: 45px; object-fit: cover;" />
+                                        }
+                                    }
+                                    <div class="small text-muted">@building?.BuildingName</div>
+                                </td>
+
+                                <td>@req.StartDate.ToString("d MMM yyyy", new CultureInfo("th-TH"))</td>
+                                <td>@req.NumberOfTenants</td>
+                                <td>@req.StartDate.AddDays(30).ToString("d MMM yyyy", new CultureInfo("th-TH"))</td>
+
+                                <td>
+                                    @if (req.IsActive)
+                                    {
+                                        <span class="badge bg-success">ใช้งานอยู่</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">ไม่ใช้งาน</span>
+                                    }
+                                </td>
+
+                                <td>
+                                    <a href="@($"RoomRental/Detail/{req.Id}")" class="btn btn-info btn-sm rounded-pill px-3">
+                                        <i class="bi bi-eye"></i> รายละเอียด
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div class="text-center text-muted">ไม่พบข้อมูลการเช่าห้อง</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsProcessing { get; set; } = true;
+    private List<RoomRental> Rentals { get; set; } = new();
+    private int DeleteRequestID { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRentals();
+        IsProcessing = false;
+    }
+
+    private async Task LoadRentals()
+    {
+        Rentals = await _roomRentalRepository.GetAll();
+    }
+
+    private async void ConfirmDelete(int id)
+    {
+        var isConfirmed = await _JS.InvokeAsync<bool>("showDeleteConfirmation");
+
+        if (isConfirmed)
+        {
+            DeleteRequestID = id;
+            await DeleteConfirmedAsync();
+        }
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        await _roomRentalRepository.Delete(DeleteRequestID);
+        await LoadRentals();
+    }
+}

@@ -1,0 +1,160 @@
+﻿@page "/Request/List"
+
+@inject RentalRequestRepository _rentalRequestRepository
+@inject IJSRuntime _JS
+@inject AuthenticationStateProvider _authProvider
+
+<BsModal OnModalConfirmation="ConfirmDelete_Click"
+         ButtonBootstrapStyle="btn-danger"
+         ButtonText="ลบ"
+         Title="คุณแน่ใจหรือไม่ว่าต้องการยกเลิก/ลบคำขอนี้?">
+</BsModal>
+
+@if (IsProcessing)
+{
+    <div class="d-flex flex-column align-items-center justify-content-center vh-100">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else
+{
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-dark text-white text-center py-3">
+            <h2>รายการคำขอเช่าห้อง</h2>
+        </div>
+        <div class="card-body p-4">
+            @if (Rentals.Any())
+            {
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ห้อง</th>
+                            <th>วันที่เริ่มเช่า</th>
+                            <th>จำนวนผู้เข้าพัก</th>
+                            <th>ยอดเงิน</th>
+                            <th>สถานะ</th>
+                            @if (IsAdmin)
+                            {
+                                <th>ผู้ใช้งาน</th>
+                            }
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var req in Rentals.Where(r => r.Status == "Pending"))
+                        {
+                            <tr>
+                                <td>@req.Room?.RoomNumber</td>
+                                <td>@ToThaiDate(req.RequestedStartDate)</td>
+                                <td>@req.NumberOfTenants คน</td>
+                                <td>@($"{req.CalculatedAmount:C}")</td>
+                                <td>
+                                    <span class="badge @GetStatusClass(req.Status)">
+                                        @GetStatusText(req.Status)
+                                    </span>
+                                </td>
+                                @if (IsAdmin)
+                                {
+                                    <td>@req.User?.UserName</td>
+                                }
+                                <td>
+                                    <a href="@($"RentalRequest/ConFirm/{req.Id}")" class="btn btn-info btn-sm">
+                                        <i class="bi bi-eye"></i> ดูห้อง
+                                    </a>
+
+                                    @if (!IsAdmin)
+                                    {
+                                        <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDelete(req.Id)">
+                                            <i class="bi bi-x-circle"></i> ยกเลิก
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div class="text-center text-muted">ไม่พบคำขอเช่าห้อง</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsProcessing { get; set; } = true;
+    private List<RentalRequest> Rentals { get; set; } = new();
+    private int DeleteRequestID { get; set; }
+    private bool IsAdmin { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var authState = await _authProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+
+            IsAdmin = user.IsInRole("Admin");
+
+            await LoadRooms();
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadRooms()
+    {
+        var allRequests = IsAdmin
+            ? await _rentalRequestRepository.GetAllAsync()
+            : await _rentalRequestRepository.GetByUserAsync(
+                (await _authProvider.GetAuthenticationStateAsync())
+                .User?.FindFirst("sub")?.Value ?? ""
+            );
+
+        Rentals = allRequests.Where(r => r.Status == "Pending").ToList();
+    }
+
+    private async void ConfirmDelete(int id)
+    {
+        var isConfirmed = await _JS.InvokeAsync<bool>("showDeleteConfirmation");
+        if (isConfirmed)
+        {
+            DeleteRequestID = id;
+            await DeleteConfirmedAsync();
+        }
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        await _rentalRequestRepository.DeleteAsync(DeleteRequestID);
+        Rentals = IsAdmin
+            ? (await _rentalRequestRepository.GetAllAsync()).ToList()
+            : (await _rentalRequestRepository.GetByUserAsync(
+                Rentals.FirstOrDefault()?.UserId ?? "")).ToList();
+
+        StateHasChanged();
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Approved" => "bg-success text-white",
+        "Pending" => "bg-warning text-dark",
+        "Rejected" => "bg-danger text-white",
+        _ => "bg-secondary text-white"
+    };
+
+    private string GetStatusText(string status) => status switch
+    {
+        "Approved" => "อนุมัติแล้ว",
+        "Pending" => "รอดำเนินการ",
+        "Rejected" => "ไม่อนุมัติ",
+        _ => "ไม่ทราบสถานะ"
+    };
+
+    private string ToThaiDate(DateTime date)
+    {
+        var thaiYear = date.Year + 543;
+        return $"{date:dd/MM}/{thaiYear}";
+    }
+}

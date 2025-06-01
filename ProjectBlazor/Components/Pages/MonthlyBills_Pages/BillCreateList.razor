@@ -1,0 +1,96 @@
+﻿@page "/MonthlyBill/CreateList"
+@inject RoomRentalRepository _roomRentalRepository
+@inject MonthlyBillRepository _monthlyBillRepository
+@inject IJSRuntime _js
+@inject NavigationManager _nav
+
+@using System.Globalization
+
+<h3 class="text-center my-4">สร้างบิลรายเดือน</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="images/loading.gif" alt="Loading..." />
+    </div>
+}
+else if (RoomRentalsToBill.Any())
+{
+    <div class="table-responsive">
+        <table class="table table-bordered table-hover">
+            <thead class="table-light text-center">
+                <tr>
+                    <th>ชื่อผู้เช่า</th>
+                    <th>ห้อง</th>
+                    <th>ประเภทห้อง</th>
+                    <th>ราคา</th>
+                    <th>สถานะ</th>
+                    <th>ดำเนินการ</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var rental in RoomRentalsToBill)
+                {
+                    var room = rental.Room;
+                    var user = rental.User;
+                    var roomType = room?.RoomType;
+
+                    <tr class="text-center">
+                        <td>@(user?.FirstName ?? "N/A")</td>
+                        <td>@(room?.RoomNumber ?? "N/A")</td>
+                        <td>@roomType?.TypeName</td>
+                        <td>@roomType?.PricePerMonth?.ToString("C", CultureInfo.GetCultureInfo("th-TH"))</td>
+                        <td>
+                            @if (rental.IsActive)
+                            {
+                                <span class="badge bg-success">ใช้งานอยู่</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">เลิกใช้งาน</span>
+                            }
+                        </td>
+                        <td>
+                            <a class="btn btn-primary btn-sm" href="MonthlyBill/Create/@rental.Id">
+                                <i class="bi bi-pencil-square"></i> สร้างบิล
+                            </a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else
+{
+    <div class="alert alert-info text-center">
+        🎉 ไม่มีห้องที่ต้องสร้างบิลใหม่ในเดือนนี้
+    </div>
+    <div class="text-center mt-3">
+        <button class="btn btn-primary" @onclick="GoToRentalList">
+            <i class="bi bi-door-open"></i> ไปหน้ารายการเช่าห้อง
+        </button>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private List<RoomRental> RoomRentalsToBill = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPendingBills();
+    }
+
+    private async Task LoadPendingBills()
+    {
+        RoomRentalsToBill = await _roomRentalRepository.GetRentalsWithoutBillThisMonthAsync();
+        IsLoading = false;
+    }
+
+    private void GoToRentalList()
+    {
+        _nav.NavigateTo("RoomRental/List");
+    }
+
+}

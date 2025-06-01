@@ -1,0 +1,235 @@
+﻿@page "/Billing/History/List"
+@using System.Globalization
+@inject IJSRuntime JSRuntime
+@inject MonthlyBillRepository MonthlyBillRepository
+@inject MonthlyBillPdfService PdfService
+@inject NavigationManager Navigation
+
+<h3>รายการบิลที่จ่ายแล้วทั้งหมด</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center mt-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div>กำลังโหลดข้อมูล...</div>
+    </div>
+}
+else
+{
+    <!-- ปุ่มรีโหลด -->
+    <div class="mb-2 text-end">
+        <button class="btn btn-sm btn-primary" @onclick="LoadData">รีโหลดข้อมูล</button>
+    </div>
+
+    <!-- ปุ่ม Export -->
+    <div class="mb-2 text-end dropdown">
+        <button class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown">
+            📄 Export PDF
+        </button>
+        <ul class="dropdown-menu">
+            <li><a class="dropdown-item" @onclick="ExportAll">Export ทั้งหมด</a></li>
+            <li><a class="dropdown-item" @onclick="ExportPaid">Export ที่จ่ายแล้ว</a></li>
+            <li><a class="dropdown-item" @onclick="ExportUnpaid">Export ที่ยังไม่จ่าย</a></li>
+            <li><a class="dropdown-item" @onclick="ExportSelected">Export เฉพาะที่เลือก</a></li>
+        </ul>
+    </div>
+
+    <!-- ตัวกรอง -->
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label>เลือกปี:</label>
+            <select class="form-select" @bind="SelectedYear">
+                <option value="">-- ทั้งหมด --</option>
+                @foreach (var year in AvailableYears)
+                {
+                    <option value="@year">@($"{year + 543}")</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label>เลือกเดือน:</label>
+            <select class="form-select" @bind="SelectedMonth">
+                <option value="">-- ทั้งหมด --</option>
+                @for (int m = 1; m <= 12; m++)
+                {
+                    <option value="@m">@CultureInfo.GetCultureInfo("th-TH").DateTimeFormat.GetMonthName(m)</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    <!-- ถ้าไม่มีบิล -->
+    @if (Bills == null || Bills.Count == 0)
+    {
+        <div class="alert alert-info text-center mt-4">
+            <i class="bi bi-info-circle me-2"></i> ไม่พบข้อมูลบิลตามตัวกรอง
+        </div>
+    }
+    else
+    {
+        <!-- ตารางข้อมูล -->
+        <table class="table table-bordered table-hover mt-3">
+            <thead class="table-dark text-center">
+                <tr>
+                    <th><input type="checkbox" @onchange="ToggleSelectAll" /></th>
+                    <th>วันที่บิล</th>
+                    <th>ชื่อผู้เช่า</th>
+                    <th>ห้อง</th>
+                    <th>ค่าเช่า</th>
+                    <th>ค่าน้ำ</th>
+                    <th>ค่าไฟ</th>
+                    <th>รวม</th>
+                    <th>สถานะ</th>
+                    <th>การดำเนินการ</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var bill in Bills)
+                {
+                    <tr>
+                        <td class="text-center">
+                            <input type="checkbox" @bind="bill.IsSelected" />
+                        </td>
+                        <td>@bill.BillDate.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("th-TH"))</td>
+                        <td>@($"{bill.RoomRental?.User?.Prefix} {bill.RoomRental?.User?.FirstName} {bill.RoomRental?.User?.Lastname}")</td>
+                        <td>@bill.RoomRental?.Room?.RoomNumber</td>
+                        <td class="text-end">@($"{bill.RoomRent:N0} บาท")</td>
+                        <td class="text-end">@($"{bill.WaterBill:N0} บาท")</td>
+                        <td class="text-end">@($"{bill.ElectricityBill:N0} บาท")</td>
+                        <td class="text-end fw-bold">@($"{bill.Amount:N0} บาท")</td>
+                        <td class="text-center">
+                            @if (bill.IsPaid)
+                            {
+                                <span class="badge bg-success">จ่ายแล้ว</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">ยังไม่จ่าย</span>
+                            }
+                        </td>
+                        <td class="text-center">
+                            <button class="btn btn-sm btn-outline-info" @onclick="() => ViewBill(bill.Id)">
+                                ดูรายละเอียดบิล
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private List<MonthlyBill>? Bills;
+    private List<MonthlyBill> AllBills = new();
+    private List<int> AvailableYears = new();
+    private bool IsLoading = true;
+
+    private int? selectedYear;
+    private int? SelectedYear
+    {
+        get => selectedYear;
+        set
+        {
+            selectedYear = value;
+            ApplyFilters();
+        }
+    }
+
+    private int? selectedMonth;
+    private int? SelectedMonth
+    {
+        get => selectedMonth;
+        set
+        {
+            selectedMonth = value;
+            ApplyFilters();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        IsLoading = true;
+        try
+        {
+            AllBills = await MonthlyBillRepository.GetAll();
+            AvailableYears = AllBills.Select(b => b.BillDate.Year).Distinct().OrderByDescending(y => y).ToList();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading bills: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        Bills = AllBills
+            .Where(b => b.IsPaid) // ✅ แสดงเฉพาะบิลที่จ่ายแล้ว
+            .ToList();
+
+        if (SelectedYear.HasValue)
+            Bills = Bills.Where(b => b.BillDate.Year == SelectedYear.Value).ToList();
+
+        if (SelectedMonth.HasValue)
+            Bills = Bills.Where(b => b.BillDate.Month == SelectedMonth.Value).ToList();
+    }
+
+    private async Task ExportFiltered(Func<MonthlyBill, bool> predicate, string fileName)
+    {
+        if (Bills == null || Bills.Count == 0)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "ไม่มีข้อมูลบิลให้เลือก");
+            return;
+        }
+
+        var filtered = Bills.Where(predicate).ToList();
+
+        if (filtered.Count == 0)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "ไม่พบบิลที่ตรงกับเงื่อนไข");
+            return;
+        }
+
+        try
+        {
+            var mergedPdfBytes = PdfService.GenerateMergedPdf(filtered);
+            await JSRuntime.InvokeVoidAsync("downloadFile", $"{fileName}.pdf", Convert.ToBase64String(mergedPdfBytes));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error generating PDF: {ex.Message}");
+            await JSRuntime.InvokeVoidAsync("alert", "เกิดข้อผิดพลาดในการสร้าง PDF");
+        }
+    }
+
+    private async Task ExportAll() => await ExportFiltered(b => true, "all_bills");
+    private async Task ExportPaid() => await ExportFiltered(b => b.IsPaid, "paid_bills");
+    private async Task ExportUnpaid() => await ExportFiltered(b => !b.IsPaid, "unpaid_bills");
+    private async Task ExportSelected() => await ExportFiltered(b => b.IsSelected, "selected_bills");
+
+    private void ViewBill(int billId)
+    {
+        Navigation.NavigateTo($"Billing/View/Bill/{billId}");
+    }
+
+    private void ToggleSelectAll(ChangeEventArgs e)
+    {
+        if (e.Value is bool isChecked && Bills != null)
+        {
+            foreach (var bill in Bills)
+            {
+                bill.IsSelected = isChecked;
+            }
+        }
+    }
+}

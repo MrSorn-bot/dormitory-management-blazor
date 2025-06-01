@@ -1,0 +1,180 @@
+﻿@page "/buildingDetail/{Id:int}"
+@inject BuildingRepository _buildingRepository
+@inject FloorRepository _floorRepository
+@inject IJSRuntime _JS
+@inject NavigationManager _navigationManager
+
+@if (IsProcessing)
+{
+    <div class="d-flex justify-content-center align-items-center vh-100 bg-white">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else
+{
+    <div class="container mt-4">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb bg-white px-3 py-2 rounded shadow-sm">
+                <li class="breadcrumb-item"><a href="building">อาคารทั้งหมด</a></li>
+                <li class="breadcrumb-item active" aria-current="page">ชั้นของอาคาร @BuildingName</li>
+            </ol>
+        </nav>
+
+        <div class="card shadow-lg border-0 mt-3">
+            <div class="card-header bg-primary text-white text-center py-3 rounded-top">
+                <h2 class="mb-1"><i class="bi bi-building"></i> รายการชั้นของอาคาร @BuildingName</h2>
+                <small class="text-white-50">จำนวนชั้นทั้งหมด: <strong>@NumberOfFloors</strong></small>
+            </div>
+
+            <div class="card-body bg-light rounded-bottom">
+                <div class="row g-4">
+                    @for (int i = 1; i <= NumberOfFloors; i++)
+                    {
+                        var floor = Floors.FirstOrDefault(f => f.FloorNumber == i);
+                        <div class="col-md-6 col-lg-4">
+                            <div class="card h-100 border-0 shadow-sm rounded-3">
+                                <div class="card-body d-flex flex-column">
+                                    @if (floor != null)
+                                    {
+                                        <h5 class="card-title text-success mb-2">
+                                            <i class="bi bi-building-check"></i> ชั้นที่ @floor.FloorNumber
+                                        </h5>
+                                        <p class="card-text text-muted mb-3">จำนวนห้อง: <strong>@floor.RoomCount</strong></p>
+                                        <div class="mt-auto d-flex justify-content-between gap-2">
+                                            <button class="btn btn-outline-primary btn-sm flex-grow-1"
+                                                    @onclick="() => NavigateToUpdate(floor.Id)">
+                                                <i class="bi bi-pencil"></i> แก้ไข
+                                            </button>
+                                            <button class="btn btn-outline-info btn-sm flex-grow-1"
+                                                    @onclick="() => NavigateToDetail(floor.Id)">
+                                                <i class="bi bi-info-circle"></i> รายละเอียด
+                                            </button>
+                                            <button class="btn btn-outline-danger btn-sm flex-grow-1"
+                                                    @onclick="() => HandleDelete(floor.Id)">
+                                                <i class="bi bi-trash"></i> ลบ
+                                            </button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <h5 class="card-title text-secondary mb-3">
+                                            <i class="bi bi-building-x"></i> ชั้นที่ @i
+                                        </h5>
+                                        <p class="card-text text-muted mb-3">ยังไม่ได้สร้างชั้นนี้</p>
+                                        <button class="btn btn-success btn-sm w-100"
+                                                @onclick="() => NavigateToCreate(i)">
+                                            <i class="bi bi-plus-circle"></i> สร้างชั้นนี้
+                                        </button>
+
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mt-4 d-flex justify-content-end">
+                    <button class="btn btn-success" @onclick="NavigateToCreateNewFloor">
+                        <i class="bi bi-plus-circle me-2"></i> เพิ่มชั้นใหม่
+                    </button>
+                </div>
+
+                <div class="mt-3">
+                    <a href="building" class="btn btn-secondary">
+                        <i class="bi bi-arrow-left-circle me-2"></i> กลับไปยังรายการอาคาร
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string BuildingName { get; set; } = string.Empty;
+    private int NumberOfFloors { get; set; } = 0;
+    private bool IsProcessing { get; set; } = true;
+    private List<Floor> Floors { get; set; } = new();
+    private int DeleteFloorID { get; set; }
+
+    [Parameter]
+    public int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var building = await _buildingRepository.GetAsync(Id);
+        BuildingName = building?.BuildingName ?? $"อาคาร #{Id}";
+        NumberOfFloors = building?.NumberOfFloor ?? 0;
+
+        await LoadFloors();
+
+        IsProcessing = false;
+    }
+
+    private async Task LoadFloors()
+    {
+        Floors = (await _floorRepository.GetFloorsByBuildingIdAsync(Id)).ToList();
+    }
+
+    private void NavigateToCreate(int floorNumber)
+    {
+        var existingFloor = Floors.FirstOrDefault(f => f.FloorNumber == floorNumber);
+        if (existingFloor != null)
+        {
+            _navigationManager.NavigateTo($"floor/update/{existingFloor.Id}");
+        }
+        else
+        {
+            _navigationManager.NavigateTo($"floor/create/{Id}?floorNumber={floorNumber}");
+        }
+    }
+
+    private void NavigateToCreateNewFloor()
+    {
+        var maxFloor = Floors.Any() ? Floors.Max(f => f.FloorNumber) : 0;
+        var usedFloorNumbers = Floors.Select(f => f.FloorNumber).ToHashSet();
+        var allPossibleFloors = Enumerable.Range(1, maxFloor + 1);
+
+        var availableFloorNumber = allPossibleFloors.FirstOrDefault(f => !usedFloorNumbers.Contains(f));
+        if (availableFloorNumber == 0)
+            availableFloorNumber = maxFloor + 1;
+
+        _navigationManager.NavigateTo($"floor/create/{Id}?floorNumber={availableFloorNumber}");
+    }
+
+
+    private void NavigateToUpdate(int floorId)
+    {
+        _navigationManager.NavigateTo($"floor/update/{floorId}");
+    }
+
+    private async Task HandleDelete(int id)
+    {
+        var isConfirmed = await _JS.InvokeAsync<bool>("showDeleteConfirmation");
+        if (isConfirmed)
+        {
+            var roomCount = await _floorRepository.GetCreatedRoomCountByFloorIdAsync(id);
+
+            if (roomCount > 0)
+            {
+                await _JS.InvokeVoidAsync("alert", $"ไม่สามารถลบชั้นนี้ได้ เนื่องจากมีห้องอยู่ภายใน ({roomCount} ห้อง)");
+                return;
+            }
+
+            DeleteFloorID = id;
+            await DeleteConfirmedAsync();
+        }
+    }
+
+
+    private void NavigateToDetail(int floorId)
+    {
+        _navigationManager.NavigateTo($"floor/detail/{floorId}");
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        await _floorRepository.DeleteAsync(DeleteFloorID);
+        await LoadFloors();
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,201 @@
+﻿@page "/MyReport/Send"
+@page "/MyReport/Send/{Id:int}"
+
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider _authProvider
+@inject RoomRentalRepository _roomRentalRepository
+@inject ReportRepository _reportRepository
+
+<h3>@(IsEditMode ? "แก้ไขรายการแจ้งปัญหา" : "แจ้งปัญหาใหม่")</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center my-5">
+        <div class="spinner-border text-primary"></div>
+        <p class="text-muted mt-2">กำลังโหลดข้อมูล กรุณารอสักครู่...</p>
+    </div>
+}
+else
+{
+    <EditForm Model="Model" OnValidSubmit="HandleValidSubmit">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label class="form-label">หัวข้อปัญหา</label>
+            <InputText class="form-control" @bind-Value="Model.Title" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">รายละเอียดเพิ่มเติม</label>
+            <InputTextArea class="form-control" @bind-Value="Model.Description" rows="4" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">แนบรูปภาพ (ไม่เกิน @MaxAllowedFiles ไฟล์)</label>
+            <InputFile OnChange="HandleMultipleFileSelected" multiple />
+            <div class="mt-2 d-flex flex-wrap" style="gap: 0.5rem;">
+                @foreach (var img in PreviewImageUrls)
+                {
+                    <img src="@img" style="width: 120px; height: 90px; object-fit: cover;" class="rounded shadow-sm" />
+                }
+            </div>
+            @if (errors.Any())
+            {
+                <div class="alert alert-danger mt-3">
+                    <ul class="mb-0">
+                        @foreach (var err in errors)
+                        {
+                            <li>@err</li>
+                        }
+                    </ul>
+                </div>
+            }
+        </div>
+
+        <button class="btn btn-success" type="submit">
+            <i class="bi bi-check-circle me-1"></i> @(IsEditMode ? "บันทึกการแก้ไข" : "ส่งแจ้งปัญหา")
+        </button>
+        <button class="btn btn-secondary ms-2" @onclick="GoBack">ยกเลิก</button>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsLoading = true;
+    private bool IsEditMode => Id != null;
+
+    private IssueReport Model = new();
+    private List<string> PreviewImageUrls = new();
+    private int? RoomRentalId;
+
+    private List<(IBrowserFile file, byte[] content)> SelectedFiles = new();
+    private List<string> errors = new();
+
+    private const int MaxAllowedFiles = 5;
+    private const long MaxFileSize = 50 * 1024 * 1024;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await _authProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            Navigation.NavigateTo("login");
+            return;
+        }
+
+        var rental = await _roomRentalRepository.GetByUserIdAsync(userId);
+        if (rental == null)
+        {
+            Navigation.NavigateTo("MyReport/List");
+            return;
+        }
+
+        RoomRentalId = rental.Id;
+
+        if (IsEditMode)
+        {
+            var existing = await _reportRepository.GetAsync(Id.Value);
+            if (existing != null && existing.RoomRentalId == rental.Id)
+            {
+                Model = new IssueReport
+                {
+                    Id = existing.Id,
+                    Title = existing.Title,
+                    Description = existing.Description,
+                    ImageUrls = existing.ImageUrls,
+                    RoomRentalId = existing.RoomRentalId,
+                    Status = existing.Status,
+                    CreatedAt = existing.CreatedAt
+                };
+
+                if (!string.IsNullOrWhiteSpace(existing.ImageUrls))
+                {
+                    PreviewImageUrls = existing.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+                }
+            }
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        Model.RoomRentalId = RoomRentalId ?? 0;
+
+        if (SelectedFiles.Any())
+        {
+            var uploadedPaths = await _reportRepository.SaveImagesAsync(SelectedFiles);
+            PreviewImageUrls.AddRange(uploadedPaths);
+        }
+
+        Model.ImageUrls = string.Join(';', PreviewImageUrls);
+
+        if (IsEditMode)
+        {
+            await _reportRepository.UpdateAsync(Model);
+        }
+        else
+        {
+            Model.CreatedAt = DateTime.Now;
+            Model.Status = false;
+            await _reportRepository.CreateAsync(Model);
+        }
+
+        Navigation.NavigateTo("MyReport/List");
+    }
+
+    private async Task HandleMultipleFileSelected(InputFileChangeEventArgs e)
+    {
+        errors.Clear();
+        var files = e.GetMultipleFiles(MaxAllowedFiles);
+
+        int totalSelected = PreviewImageUrls.Count + files.Count;
+        if (totalSelected > MaxAllowedFiles)
+        {
+            errors.Add($"สามารถอัปโหลดรูปภาพได้สูงสุด {MaxAllowedFiles} ไฟล์เท่านั้น");
+            return;
+        }
+
+        var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+
+        foreach (var file in files)
+        {
+            var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+
+            if (!allowedExtensions.Contains(ext))
+            {
+                errors.Add($"ไฟล์ \"{file.Name}\" ไม่รองรับ (รองรับเฉพาะ .jpg, .png, .gif, .webp)");
+                continue;
+            }
+
+            if (file.Size > MaxFileSize)
+            {
+                errors.Add($"ไฟล์ \"{file.Name}\" มีขนาดเกิน 50MB");
+                continue;
+            }
+
+            try
+            {
+                using var ms = new MemoryStream();
+                await file.OpenReadStream(MaxFileSize).CopyToAsync(ms);
+                var content = ms.ToArray();
+                SelectedFiles.Add((file, content));
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"เกิดข้อผิดพลาดขณะอัปโหลด \"{file.Name}\": {ex.Message}");
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("MyReport/List", forceLoad: true);
+    }
+}

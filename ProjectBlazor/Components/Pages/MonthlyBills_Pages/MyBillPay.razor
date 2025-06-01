@@ -1,0 +1,125 @@
+﻿@page "/Billing/Pay/Bill/{BillId:int}"
+
+@inject PaymentService _paymentService
+@inject MonthlyBillRepository _billRepository
+@inject RoomRentalRepository _roomRentalRepository
+@inject NavigationManager Navigation
+
+@using System.Globalization
+
+<PageTitle>จ่ายเงินค่าห้อง</PageTitle>
+
+@if (IsLoading)
+{
+    <div class="text-center my-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2">กำลังโหลดข้อมูล...</p>
+    </div>
+}
+else if (Bill == null)
+{
+    <div class="alert alert-warning text-center my-5">
+        ❗ ไม่พบข้อมูลบิลที่คุณต้องการชำระ
+    </div>
+}
+else
+{
+    <div class="container my-4">
+        <div class="card border border-primary rounded shadow p-4">
+
+            <div class="border-bottom pb-2 mb-3">
+                <h4 class="text-primary">
+                    <i class="bi bi-file-earmark-text me-2"></i> รายละเอียดบิล
+                </h4>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <div class="mb-2">
+                        <strong>ห้อง:</strong> @Bill.RoomRental?.Room?.RoomNumber
+                    </div>
+                    <div class="mb-2">
+                        <strong>ประเภทห้อง:</strong> @Bill.RoomRental?.Room?.RoomType?.TypeName
+                    </div>
+                    <div class="mb-2">
+                        <strong>ราคา/เดือน:</strong> @($"{Bill.RoomRental?.Room?.RoomType?.PricePerMonth:N0} บาท")
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="mb-2">
+                        <strong>เดือน:</strong>
+                        @Bill.BillDate.ToString("MMMM", new CultureInfo("th-TH"))
+                        @($"พ.ศ. {Bill.BillDate.Year + 543}")
+                    </div>
+                    <div class="mb-2">
+                        <strong>ค่าน้ำ:</strong> @($"{Bill.WaterBill:N2} บาท")
+                    </div>
+                    <div class="mb-2">
+                        <strong>ค่าไฟ:</strong> @($"{Bill.ElectricityBill:N2} บาท")
+                    </div>
+                    <div class="mb-2">
+                        <strong>ค่าเช่า:</strong> @($"{Bill.RoomRent:N2} บาท")
+                    </div>
+                    <div class="mt-3 bg-light p-2 rounded">
+                        <strong>รวมทั้งสิ้น:</strong>
+                        <span class="fw-bold text-danger">@($"{Bill.Amount:N2} บาท")</span>
+                    </div>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(Bill.SignatureUrl))
+            {
+                <div class="border-top pt-3 mt-3">
+                    <h6 class="text-muted">🖊️ ลายเซ็นผู้อนุมัติบิล:</h6>
+                    <img src="@Bill.SignatureUrl" alt="ลายเซ็น" class="img-thumbnail mt-2" style="max-width: 200px;" />
+                </div>
+            }
+
+            <div class="mt-4 d-flex gap-2">
+                @if (!Bill.IsPaid)
+                {
+                    <button class="btn btn-success" @onclick="ConfirmPayment">
+                        <i class="bi bi-cash me-1"></i> ยืนยันการชำระเงิน
+                    </button>
+                }
+
+                <button class="btn btn-secondary" @onclick="GoBack">
+                    <i class="bi bi-arrow-left-circle me-1"></i> ย้อนกลับ
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int BillId { get; set; }
+
+    private MonthlyBill? Bill;
+    private int RentalId;
+    private bool IsLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Bill = await _billRepository.Get(BillId);
+
+        if (Bill?.RoomRentalId != null)
+        {
+            RentalId = Bill.RoomRentalId;
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task ConfirmPayment()
+    {
+        if (Bill == null) return;
+
+        var session = await _paymentService.CreateStripeCheckoutSession(Bill);
+        Navigation.NavigateTo(session.Url!, forceLoad: true);
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"MyBill/List/{RentalId}");
+    }
+}

@@ -1,0 +1,22 @@
+﻿@page "/Billing/PaySuccess/{sessionId}"
+@inject PaymentService _paymentService
+@inject NavigationManager Navigation
+
+<h3>Processing payment result...</h3>
+
+@code {
+    [Parameter] public string sessionId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var bill = await _paymentService.CheckPaymentStatusAndUpdateAsync(sessionId);
+        if (bill?.IsPaid == true)
+        {
+            Navigation.NavigateTo($"MyBilling/History/List/{bill.RoomRentalId}");
+        }
+        else
+        {
+            Navigation.NavigateTo("Billing/PayFailed");
+        }
+    }
+}

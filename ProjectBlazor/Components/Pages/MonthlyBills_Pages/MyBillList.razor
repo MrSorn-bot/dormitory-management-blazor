@@ -1,0 +1,112 @@
+﻿@page "/MyBill/List/{RentalId:int}"
+@inject MonthlyBillRepository BillRepository
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthProvider
+
+@using System.Globalization
+
+<PageTitle>รายการบิลที่ยังไม่ชำระ</PageTitle>
+
+<h3 class="mb-4">📄 รายการบิลที่ยังไม่ชำระ</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center mt-4">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">กำลังโหลด...</span>
+        </div>
+        <div class="mt-2">กำลังโหลดข้อมูล...</div>
+    </div>
+}
+else if (Bills == null || !Bills.Any())
+{
+    <div class="alert alert-info">
+        <i class="bi bi-info-circle me-2"></i> ไม่พบบิลค้างชำระสำหรับรายการเช่านี้
+    </div>
+}
+else
+{
+    <table class="table table-bordered table-hover">
+        <thead class="table-dark text-center">
+            <tr>
+                <th>เดือน</th>
+                <th>ค่าน้ำ</th>
+                <th>ค่าไฟ</th>
+                <th>ค่าเช่า</th>
+                <th>รวมทั้งสิ้น</th>
+                <th>สถานะ</th>
+                <th>ดำเนินการ</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var bill in Bills)
+            {
+                <tr class="text-center">
+                    <td>
+                        @bill.BillDate.ToString("MMMM yyyy", new CultureInfo("th-TH"))
+                        @($" (พ.ศ. {bill.BillDate.Year + 543})")
+                    </td>
+                    <td>@($"{bill.WaterBill:N0} บาท")</td>
+                    <td>@($"{bill.ElectricityBill:N0} บาท")</td>
+                    <td>@($"{bill.RoomRent:N0} บาท")</td>
+                    <td class="fw-bold">@($"{bill.Amount:N0} บาท")</td>
+                    <td>
+                        <span class="badge bg-warning text-dark">ยังไม่ชำระ</span>
+                    </td>
+                    <td>
+                        <button class="btn btn-info btn-sm me-1" @onclick="() => ViewBillDetail(bill.Id)">
+                            <i class="bi bi-eye"></i> รายละเอียด
+                        </button>
+                        <button class="btn btn-success btn-sm" @onclick="() => GoToPayment(bill.Id)">
+                            <i class="bi bi-credit-card me-1"></i> จ่ายเงิน
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<div class="mt-3">
+    <button class="btn btn-secondary" @onclick="GoBack">
+        <i class="bi bi-arrow-left-circle me-1"></i> กลับไปยังหน้ารายละเอียดห้องเช่า
+    </button>
+</div>
+
+@code {
+    [Parameter]
+    public int RentalId { get; set; }
+
+    private List<MonthlyBill> Bills { get; set; } = new();
+    private bool IsLoading { get; set; } = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        var allBills = await BillRepository.GetAll();
+
+        Bills = allBills
+            .Where(b => b.RoomRentalId == RentalId && !b.IsPaid)
+            .OrderByDescending(b => b.BillDate)
+            .ToList();
+
+        IsLoading = false;
+    }
+
+    private void GoToPayment(int billId)
+    {
+        Navigation.NavigateTo($"Billing/Pay/Bill/{billId}");
+    }
+
+    private void ViewBillDetail(int billId)
+    {
+        Navigation.NavigateTo($"MyBilling/View/Bill/{billId}");
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"MyRoomRental/Detail/{RentalId}");
+    }
+}

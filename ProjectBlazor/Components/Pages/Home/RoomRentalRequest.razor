@@ -1,0 +1,180 @@
+﻿@page "/RoomRentalRequest/{Id:int}"
+
+@inject RoomRepository _roomRepository
+@inject RentalRequestRepository _rentalRequestRepository
+@inject UserRepository _userRepository
+@inject AuthenticationStateProvider _authProvider
+@inject NavigationManager _nav
+@inject IJSRuntime _JS
+
+<h3 class="mb-4">📝 ขอเช่าห้องพัก</h3>
+
+@if (IsProcessing)
+{
+    <p>กำลังโหลดข้อมูล...</p>
+}
+else if (room != null)
+{
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <strong>ข้อมูลห้อง</strong>
+        </div>
+        <div class="card-body">
+            @if (room?.RoomType != null)
+            {
+                var images = GetRoomTypeImages();
+                if (images.Any())
+                {
+                    <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-2 mb-3">
+                        @foreach (var image in images)
+                        {
+                            <div class="col">
+                                <img src="@image" class="img-fluid rounded shadow-sm w-100" style="max-height: 200px; object-fit: cover;" alt="Room Image" />
+                            </div>
+                        }
+                    </div>
+                }
+            }
+
+            <p><strong>เลขห้อง:</strong> @room.RoomNumber</p>
+            <p><strong>ประเภทห้อง:</strong> @room.RoomType?.TypeName</p>
+            <p><strong>ราคา:</strong> @room.RoomType?.PricePerMonth บาท/เดือน</p>
+        </div>
+    </div>
+
+    @if (currentUser != null)
+    {
+        <div class="card mb-4 shadow-sm">
+            <div class="card-header bg-secondary text-white">
+                <strong>ข้อมูลผู้เช่า</strong>
+            </div>
+            <div class="card-body">
+                <p><strong>ชื่อ:</strong> @currentUser.Prefix @currentUser.FirstName @currentUser.Lastname</p>
+                <p><strong>อายุ:</strong> @currentUser.Age ปี</p>
+                <p><strong>เบอร์โทร:</strong> @currentUser.Phone</p>
+                <p><strong>ที่อยู่:</strong> @currentUser.Address</p>
+            </div>
+        </div>
+    }
+
+    <EditForm Model="@requestModel" OnValidSubmit="@SubmitRequest">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="card shadow-sm">
+            <div class="card-header bg-info text-white">
+                <strong>กรอกข้อมูลการเช่า</strong>
+            </div>
+            <div class="card-body">
+
+                <div class="mb-3">
+                    <label class="form-label">📅 วันที่เริ่มเช่า:</label>
+                    <InputDate @bind-Value="requestModel.RequestedStartDate" class="form-control" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">👥 จำนวนผู้เข้าพัก:</label>
+                    <InputNumber @bind-Value="requestModel.NumberOfTenants" class="form-control" />
+                </div>
+
+                @if (room?.RoomType?.PricePerMonth != null)
+                {
+                    <div class="mb-3">
+                        <strong>💰 ยอดที่ต้องจ่ายในเดือนแรก:</strong>
+                        <span class="text-primary fw-bold">
+                            @CalculateFirstMonthAmount(requestModel.RequestedStartDate, room.RoomType.PricePerMonth.Value) บาท
+                        </span>
+                    </div>
+                }
+
+                <div class="mt-3 text-end">
+                    <button type="submit" class="btn btn-success px-4">
+                        <i class="bi bi-check-circle"></i> ส่งคำขอเช่า
+                    </button>
+                </div>
+            </div>
+        </div>
+    </EditForm>
+}
+else
+{
+    <p class="text-danger">ไม่พบข้อมูลห้อง</p>
+}
+
+@code {
+    private bool IsProcessing { get; set; } = true;
+    private Room? room;
+    private RentalRequest requestModel = new();
+    private ApplicationUser? currentUser;
+
+    [Parameter]
+    public int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await _authProvider.GetAuthenticationStateAsync();
+        var user = auth.User;
+
+        var userId = user.FindFirst("sub")?.Value ??
+                     user.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")?.Value;
+
+        if (!string.IsNullOrEmpty(userId))
+        {
+            currentUser = await _userRepository.GetByIdAsync(userId);
+            requestModel.UserId = userId;
+        }
+
+        room = await _roomRepository.GetAsync(Id);
+
+        if (room != null)
+        {
+            requestModel.RoomId = room.Id;
+            requestModel.RequestedStartDate = DateTime.Today;
+            requestModel.NumberOfTenants = 1;
+        }
+
+        IsProcessing = false;
+    }
+
+    private List<string> GetRoomTypeImages()
+    {
+        return string.IsNullOrWhiteSpace(room?.RoomType?.ImageUrls)
+            ? new List<string>()
+            : room.RoomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    private async Task SubmitRequest()
+    {
+        var auth = await _authProvider.GetAuthenticationStateAsync();
+        var user = auth.User;
+
+        if (!user.Identity?.IsAuthenticated ?? true)
+        {
+            await _JS.InvokeVoidAsync("alert", "กรุณาเข้าสู่ระบบก่อนทำรายการ");
+            return;
+        }
+
+        requestModel.Status = "Pending";
+        requestModel.RequestDate = DateTime.Now;
+
+        if (room?.RoomType?.PricePerMonth != null)
+        {
+            requestModel.CalculatedAmount = CalculateFirstMonthAmount(
+                requestModel.RequestedStartDate,
+                room.RoomType.PricePerMonth.Value
+            );
+        }
+
+        await _rentalRequestRepository.CreateAsync(requestModel);
+        await _JS.InvokeVoidAsync("alert", "ส่งคำขอเช่าสำเร็จ");
+        _nav.NavigateTo("myrequests");
+    }
+
+    private decimal CalculateFirstMonthAmount(DateTime startDate, decimal pricePerMonth)
+    {
+        int daysInMonth = DateTime.DaysInMonth(startDate.Year, startDate.Month);
+        int daysToPay = daysInMonth - startDate.Day + 1;
+        decimal dailyRate = pricePerMonth / daysInMonth;
+        return Math.Round(dailyRate * daysToPay, 2);
+    }
+}

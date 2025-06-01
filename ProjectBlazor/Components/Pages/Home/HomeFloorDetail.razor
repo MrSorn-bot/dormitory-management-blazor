@@ -1,0 +1,212 @@
+﻿@page "/home/floor/detail/{FloorId:int}"
+@inject FloorRepository FloorRepository
+@inject RoomRepository _roomRepo
+@inject NavigationManager _navigationManager
+@inject IJSRuntime JSRuntime
+
+<h3 class="mt-4 mb-4">ชั้นที่ @FloorNumber - รายละเอียดห้อง</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center mt-5">
+        <img src="/images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else if (FloorData != null)
+{
+    <div class="mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="mb-1">จำนวนห้องที่ต้องการสร้าง: <span class="text-primary">@FloorData.RoomCount</span></h5>
+            <h5>จำนวนห้องที่สร้างแล้ว: <span class="text-success">@CreatedRooms.Count</span></h5>
+        </div>
+    </div>
+
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+        @foreach (var room in CreatedRooms)
+        {
+            var roomType = room.RoomType;
+
+            <div class="col">
+                <div class="card shadow-sm h-100 border-0 rounded-3">
+                    <div class="text-center p-2">
+                        @if (!string.IsNullOrWhiteSpace(roomType?.ImageUrls))
+                        {
+                            var imageUrls = roomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+                            var previewImages = imageUrls.Take(2).ToList();
+                            var hasMoreImages = imageUrls.Count > 2;
+
+                            <div class="d-flex flex-wrap justify-content-center gap-1">
+                                @foreach (var url in previewImages)
+                                {
+                                    <img src="@url"
+                                         alt="รูปภาพห้อง"
+                                         class="img-thumbnail"
+                                         style="width: 100px; height: 75px; object-fit: cover;" />
+                                }
+
+                                @if (hasMoreImages)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary"
+                                            @onclick="() => ShowImageModal(imageUrls)">
+                                        +@($"{imageUrls.Count - 2}") เพิ่มเติม
+                                    </button>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <span>ไม่มีรูปภาพ</span>
+                        }
+                    </div>
+
+                    <div class="card-body d-flex flex-column">
+                        <h5 class="card-title mb-2">ห้อง @room.RoomNumber</h5>
+
+                        <p class="card-text mb-1"><strong>ประเภท:</strong> <span class="text-secondary">@roomType?.TypeName</span></p>
+                        <p class="card-text mb-1"><strong>ราคา:</strong> <span class="text-success fw-semibold">@($"{roomType?.PricePerMonth:N0} บาท/เดือน")</span></p>
+                        <p class="card-text mb-3">
+                            <strong>สถานะ:</strong>
+                            @if (room.IsAvailable)
+                            {
+                                <span class="badge bg-success">ว่าง</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">ไม่ว่าง</span>
+                            }
+                        </p>
+
+                        @if (!string.IsNullOrWhiteSpace(roomType?.Description))
+                        {
+                            <p class="card-text text-muted small mb-3" style="flex-grow: 1;">
+                                @roomType.Description
+                            </p>
+                        }
+                        else
+                        {
+                            <div style="flex-grow: 1;"></div>
+                        }
+
+                        <div class="d-flex mt-auto gap-2 justify-content-end">
+                            <button class="btn btn-info btn-sm d-flex align-items-center" @onclick="() => NavigateToRoomDetail(room.Id, FloorId)">
+                                <i class="bi bi-info-circle me-1"></i> รายละเอียด
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="mt-3 d-flex gap-2">
+        <a href="" class="btn btn-secondary">
+            <i class="bi bi-arrow-left-circle me-2"></i> กลับไปยังรายการอาคาร
+        </a>
+        <a href="home/BuildingDetail/@FloorData.BuildingId" class="btn btn-outline-primary">
+            <i class="bi bi-arrow-return-left me-2"></i> กลับไปยังรายละเอียดอาคาร
+        </a>
+    </div>
+}
+else
+{
+    <div class="alert alert-danger text-center my-5">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i> ไม่พบข้อมูลชั้นนี้
+    </div>
+}
+
+@if (!CreatedRooms.Any())
+{
+    <div class="alert alert-warning text-center">
+        ไม่มีห้องว่างในชั้นนี้
+    </div>
+}
+
+@if (ShowModal)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.6);" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">รูปภาพเพิ่มเติม</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex flex-wrap gap-2 justify-content-center">
+                        @foreach (var imgUrl in ModalImageUrls)
+                        {
+                            <img src="@imgUrl" alt="รูปภาพเพิ่มเติม" class="img-thumbnail" style="width: 150px; height: 100px; object-fit: cover;" />
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int FloorId { get; set; }
+
+    private Floor? FloorData;
+    private int FloorNumber;
+    private List<Room> CreatedRooms = new();
+    private bool IsLoading = true;
+
+    private bool ShowModal = false;
+    private List<string> ModalImageUrls = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        IsLoading = true;
+        FloorData = await FloorRepository.GetWithRoomsAsync(FloorId);
+
+        if (FloorData != null)
+        {
+            FloorNumber = FloorData.FloorNumber;
+            CreatedRooms = FloorData.Rooms?
+                .Where(r => r.IsAvailable)
+                .ToList() ?? new();
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void ShowImageModal(List<string> imageUrls)
+    {
+        ModalImageUrls = imageUrls;
+        ShowModal = true;
+    }
+
+    private void CloseModal()
+    {
+        ShowModal = false;
+    }
+
+    private void NavigateToRoomDetail(int roomId, int floorId)
+    {
+        _navigationManager.NavigateTo($"home/room/detail/{roomId}/{floorId}");
+    }
+
+    private async Task ConfirmDeleteRoom(int roomId)
+    {
+        bool confirmed = await JSRuntime.InvokeAsync<bool>("showDeleteConfirmation");
+        if (confirmed)
+        {
+            var success = await _roomRepo.DeleteAsync(roomId);
+            if (success)
+            {
+                await LoadData();
+                await JSRuntime.InvokeVoidAsync("Swal.fire", "สำเร็จ", "ลบห้องเรียบร้อยแล้ว", "success");
+            }
+            else
+            {
+                await JSRuntime.InvokeVoidAsync("Swal.fire", "ผิดพลาด", "ลบห้องไม่สำเร็จ", "error");
+            }
+        }
+    }
+}

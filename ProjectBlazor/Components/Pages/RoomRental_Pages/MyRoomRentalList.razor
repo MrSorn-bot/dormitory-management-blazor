@@ -1,0 +1,127 @@
+﻿@page "/MyRoomRental/List"
+
+@using System.Globalization
+@using System.Security.Claims
+@inject RoomRentalRepository _roomRentalRepository
+@inject IJSRuntime _JS
+@inject AuthenticationStateProvider _authProvider
+
+<BsModal OnModalConfirmation="ConfirmDelete_Click"
+         ButtonBootstrapStyle="btn-danger"
+         ButtonText="ลบ"
+         Title="คุณแน่ใจหรือไม่ว่าต้องการยกเลิก/ลบการเช่านี้?">
+</BsModal>
+
+@if (IsProcessing)
+{
+    <div class="d-flex flex-column align-items-center justify-content-center vh-100">
+        <img src="images/loading.gif" alt="loading" />
+        <p class="text-secondary mt-2">กำลังโหลดข้อมูล...</p>
+    </div>
+}
+else
+{
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-dark text-white text-center py-3">
+            <h2>ห้องที่ฉันเช่า</h2>
+            <p class="text-muted">รหัสผู้ใช้: @userId | จำนวนการเช่าทั้งหมด: @Rentals.Count</p>
+        </div>
+        <div class="card-body p-4">
+            @if (Rentals.Any())
+            {
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ห้อง</th>
+                            <th>วันที่เริ่มเช่า</th>
+                            <th>จำนวนผู้เข้าพัก</th>
+                            <th>กำหนดสิ้นสุด</th>
+                            <th>สถานะ</th>
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var req in Rentals)
+                        {
+                            <tr>
+                                <td>@(req.Room?.RoomNumber)</td>
+                                <td>@ToThaiDate(req.StartDate)</td>
+                                <td>@req.NumberOfTenants</td>
+                                <td>@ToThaiDate(req.StartDate.AddDays(30))</td>
+                                <td>
+                                    @if (req.IsActive)
+                                    {
+                                        <span class="badge bg-success">กำลังเช่า</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">สิ้นสุดการเช่า</span>
+                                    }
+                                </td>
+                                <td>
+                                    <a href="@($"MyRoomRental/Detail/{req.Id}")" class="btn btn-info btn-sm">
+                                        <i class="bi bi-eye"></i> ดูรายละเอียด
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div class="text-center text-muted">ไม่พบข้อมูลการเช่าห้องของคุณ</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsProcessing { get; set; } = true;
+    private List<RoomRental> Rentals { get; set; } = new();
+    private int DeleteRequestID { get; set; }
+    private string userId = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMyRentals();
+        IsProcessing = false;
+    }
+
+    private async Task LoadMyRentals()
+    {
+        var authState = await _authProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        userId = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+              ?? user?.FindFirst("sub")?.Value
+              ?? "";
+
+        var result = await _roomRentalRepository.GetAllByUserAsync(userId);
+        Rentals = result?.ToList() ?? new List<RoomRental>();
+    }
+
+    private async void ConfirmDelete(int id)
+    {
+        var isConfirmed = await _JS.InvokeAsync<bool>("showDeleteConfirmation");
+
+        if (isConfirmed)
+        {
+            DeleteRequestID = id;
+            await DeleteConfirmedAsync();
+        }
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        await _roomRentalRepository.Delete(DeleteRequestID);
+        await LoadMyRentals();
+    }
+
+    private string ToThaiDate(DateTime date)
+    {
+        var thaiCulture = new CultureInfo("th-TH");
+        thaiCulture.DateTimeFormat.Calendar = new ThaiBuddhistCalendar();
+        return date.ToString("d MMMM yyyy", thaiCulture); // เช่น 1 มิถุนายน 2567
+    }
+}

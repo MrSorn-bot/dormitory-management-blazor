@@ -1,0 +1,139 @@
+﻿@page "/room/create/{FloorId:int}"
+@inject RoomRepository _roomRepository
+@inject FloorRepository _floorRepository
+@inject RoomTypeRepository _roomTypeRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _js
+
+<h3>สร้างห้องพักที่ยังไม่ได้สร้าง</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center mt-5">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else if (MissingRoomCount <= 0)
+{
+    <div class="alert alert-success">ห้องพักทั้งหมดในชั้นนี้ถูกสร้างเรียบร้อยแล้ว</div>
+}
+else
+{
+    <div class="alert alert-warning mb-3">
+        ยังต้องสร้างห้องเพิ่มเติมอีก <strong>@MissingRoomCount</strong> ห้อง
+    </div>
+
+    <EditForm Model="@RoomInput" OnValidSubmit="CreateMissingRooms">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label for="RoomTypeSelect">ประเภทห้องพัก</label>
+            <select id="RoomTypeSelect" class="form-select" @bind="RoomInput.RoomTypeId" required>
+                <option value="">-- กรุณาเลือกประเภทห้อง --</option>
+                @foreach (var type in RoomTypes)
+                {
+                    <option value="@type.Id">@type.TypeName</option>
+                }
+            </select>
+        </div>
+
+        <div class="mb-3">
+            <label for="RoomStatusSelect">สถานะห้อง</label>
+            <select id="RoomStatusSelect" class="form-select" @onchange="OnAvailabilityChanged">
+                <option value="true" selected="@RoomInput.IsAvailable">ว่าง</option>
+                <option value="false" selected="@(!RoomInput.IsAvailable)">ไม่ว่าง</option>
+            </select>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-plus-circle me-1"></i> สร้างห้องพักที่เหลือ
+        </button>
+    </EditForm>
+
+    <a class="btn btn-secondary mt-3" href="floor/detail/@FloorId">
+        <i class="bi bi-arrow-left me-1"></i> ย้อนกลับ
+    </a>
+}
+
+@code {
+    [Parameter] public int FloorId { get; set; }
+
+    private Floor? FloorData;
+    private List<Room> ExistingRooms = new();
+    private List<RoomType> RoomTypes = new();
+    private bool IsLoading = true;
+
+    private int MissingRoomCount => FloorData?.RoomCount - ExistingRooms.Count ?? 0;
+
+    private class RoomInputModel
+    {
+        public int RoomTypeId { get; set; }
+        public bool IsAvailable { get; set; } = true;
+    }
+
+    private RoomInputModel RoomInput = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        FloorData = await _floorRepository.GetAsync(FloorId);
+        ExistingRooms = (await _roomRepository.GetRoomsByFloorIdAsync(FloorId)).ToList();
+
+        // หมายเหตุ: ถ้าต้องการจำกัดประเภทห้องเฉพาะในตึกนี้ ให้แก้ไข Repository หรือเพิ่มเงื่อนไขตรงนี้
+        RoomTypes = (await _roomTypeRepository.GetAllAsync()).ToList();
+
+        IsLoading = false;
+    }
+
+    private void OnAvailabilityChanged(ChangeEventArgs e)
+    {
+        if (e.Value is string value)
+        {
+            RoomInput.IsAvailable = value == "true";
+        }
+    }
+
+    private async Task CreateMissingRooms()
+    {
+        if (FloorData == null) return;
+
+        var missingRoomNumbers = GetAvailableRoomNumbers();
+
+        foreach (var roomNumber in missingRoomNumbers)
+        {
+            var room = new Room
+            {
+                RoomNumber = roomNumber,
+                FloorId = FloorId,
+                FloorNumber = FloorData.FloorNumber,
+                RoomTypeId = RoomInput.RoomTypeId,
+                IsAvailable = RoomInput.IsAvailable
+            };
+
+            await _roomRepository.CreateAsync(room);
+        }
+
+        await _js.InvokeVoidAsync("Swal.fire", "สำเร็จ", "สร้างห้องพักเรียบร้อยแล้ว", "success");
+        _navigationManager.NavigateTo($"floor/detail/{FloorId}");
+    }
+
+    private List<string> GetAvailableRoomNumbers()
+    {
+        int totalRooms = FloorData?.RoomCount ?? 0;
+        int floorNumber = FloorData?.FloorNumber ?? 0;
+
+        // สร้างรายการเลขห้องที่ควรมี เช่น 201, 202, ...
+        var expectedNumbers = Enumerable.Range(1, totalRooms)
+            .Select(n => $"{floorNumber}{n:D2}")
+            .ToList();
+
+        var existingNumbers = ExistingRooms
+            .Select(r => r.RoomNumber)
+            .ToHashSet();
+
+        // คืนค่าหมายเลขห้องที่ยังไม่มี
+        return expectedNumbers
+            .Where(roomNumber => !existingNumbers.Contains(roomNumber))
+            .ToList();
+    }
+}

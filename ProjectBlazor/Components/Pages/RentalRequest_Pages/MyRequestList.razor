@@ -1,0 +1,142 @@
+﻿@page "/myrequests"
+
+@using System.Security.Claims
+@inject RentalRequestRepository _rentalRequestRepository
+@inject IJSRuntime _JS
+@inject AuthenticationStateProvider _authProvider
+
+<BsModal OnModalConfirmation="ConfirmDelete_Click"
+         ButtonBootstrapStyle="btn-danger"
+         ButtonText="ลบ"
+         Title="คุณแน่ใจหรือไม่ว่าต้องการยกเลิก/ลบคำร้องขอนี้?">
+</BsModal>
+
+@if (IsProcessing)
+{
+    <div class="d-flex flex-column align-items-center justify-content-center vh-100">
+        <img src="images/loading.gif" alt="loading" />
+        <p class="mt-2">กำลังโหลดข้อมูล...</p>
+    </div>
+}
+else
+{
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-dark text-white text-center py-3">
+            <h2>คำร้องขอเช่าของฉัน</h2>
+            <p class="text-muted">รหัสผู้ใช้: @userId | จำนวนคำร้องทั้งหมด: @Rentals.Count</p>
+        </div>
+        <div class="card-body p-4">
+            @if (Rentals.Any())
+            {
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ห้อง</th>
+                            <th>วันที่เริ่มต้น</th>
+                            <th>จำนวนผู้เช่า</th>
+                            <th>ยอดรวม</th>
+                            <th>สถานะ</th>
+                            <th>การดำเนินการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var req in Rentals)
+                        {
+                            <tr>
+                                <td>@(req.Room?.RoomNumber ?? "ไม่ทราบ")</td>
+                                <td>@req.RequestedStartDate.ToString("d MMMM yyyy", new System.Globalization.CultureInfo("th-TH"))</td>
+                                <td>@req.NumberOfTenants คน</td>
+                                <td>@($"{req.CalculatedAmount:N2} บาท")</td>
+                                <td>
+                                    <span class="badge @GetStatusClass(req.Status)">
+                                        @GetStatusText(req.Status)
+                                    </span>
+                                </td>
+                                <td>
+                                    <a href="@($"MyRentalRequest/ConFirm/{req.Id}")" class="btn btn-info btn-sm">
+                                        <i class="bi bi-eye"></i> ดูรายละเอียด
+                                    </a>
+
+                                    @if (req.Status == "Pending")
+                                    {
+                                        <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDelete(req.Id)">
+                                            <i class="bi bi-x-circle"></i> ยกเลิก
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div class="text-center text-muted">ไม่พบคำร้องขอเช่า</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsProcessing { get; set; } = true;
+    private List<RentalRequest> Rentals { get; set; } = new();
+    private int DeleteRequestID { get; set; }
+    private string userId = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMyRequests();
+        IsProcessing = false;
+    }
+
+    private async Task LoadMyRequests()
+    {
+        var authState = await _authProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        userId = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+              ?? user?.FindFirst("sub")?.Value
+              ?? "";
+
+        var result = await _rentalRequestRepository.GetByUserAsync(userId);
+        Rentals = result?.ToList() ?? new List<RentalRequest>();
+    }
+
+    private async void ConfirmDelete(int id)
+    {
+        var isConfirmed = await _JS.InvokeAsync<bool>("showDeleteConfirmation");
+
+        if (isConfirmed)
+        {
+            DeleteRequestID = id;
+            await DeleteConfirmedAsync();
+        }
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        await _rentalRequestRepository.DeleteAsync(DeleteRequestID);
+        await LoadMyRequests(); // โหลดข้อมูลใหม่
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Approved" => "bg-success text-white",
+        "Pending" => "bg-warning text-dark",
+        "Rejected" => "bg-danger text-white",
+        _ => "bg-secondary text-white"
+    };
+
+    private string GetStatusText(string status) => status switch
+    {
+        "Approved" => "อนุมัติแล้ว",
+        "Pending" => "รอการพิจารณา",
+        "Rejected" => "ถูกปฏิเสธ",
+        _ => "ไม่ทราบสถานะ"
+    };
+
+    private Task ConfirmDelete_Click()
+    {
+        return DeleteConfirmedAsync();
+    }
+}

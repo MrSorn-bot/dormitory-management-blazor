@@ -1,0 +1,267 @@
+﻿@page "/RoomRental/Detail/{Id:int}"
+
+@using System.Globalization
+@inject RoomRentalRepository _roomRentalRepository
+@inject IJSRuntime _JS
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider _authProvider
+
+<PageTitle>ข้อมูลการเช่าห้อง</PageTitle>
+
+@if (IsProcessing)
+{
+    <div class="position-fixed top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-light bg-opacity-75" style="z-index: 1000;">
+        <div class="spinner-border text-primary mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
+        <h5 class="text-secondary">กำลังโหลดข้อมูล...</h5>
+    </div>
+}
+else if (Rental == null)
+{
+    <div class="alert alert-info mt-5 text-center border-0 rounded-4" style="background: linear-gradient(135deg, #e3f2fd 0%, #bbdefb 100%);">
+        <i class="bi bi-info-circle-fill me-2 text-primary"></i> คุณยังไม่มีข้อมูลการเช่าห้อง
+    </div>
+}
+else
+{
+    <div class="container py-4">
+        <button class="btn btn-outline-primary mb-4 rounded-pill px-4" @onclick="GoBack">
+            <i class="bi bi-arrow-left-circle me-2"></i> กลับไปยังรายการเช่าห้อง
+        </button>
+
+        <div class="card shadow-lg border-0 rounded-4 overflow-hidden">
+            <div class="card-header text-white text-center py-4" style="background: linear-gradient(135deg, #1976d2 0%, #42a5f5 100%);">
+                <h2 class="fw-bold mb-0">ข้อมูลการเช่าห้อง</h2>
+            </div>
+
+            <div class="card-body p-0" style="background: linear-gradient(135deg, #f8fbff 0%, #e3f2fd 100%);">
+                <div class="row g-0">
+                    <div class="col-md-5 p-4 text-center border-end" style="background: rgba(255,255,255,0.7);">
+                        @if (!string.IsNullOrWhiteSpace(Rental.Room?.RoomType?.ImageUrls))
+                        {
+                            var imgs = Rental.Room.RoomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries);
+                            <div class="row g-2 mb-4">
+                                @foreach (var img in imgs)
+                                {
+                                    <div class="col-6">
+                                        <img src="@img" class="img-fluid rounded-3 shadow-sm" style="width: 100%; height: 140px; object-fit: cover; border: 2px solid #e3f2fd;" />
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="text-muted fst-italic border rounded-3 p-4 mb-4" style="background: rgba(33, 150, 243, 0.1); border-color: #bbdefb !important;">
+                                ไม่มีรูปภาพ
+                            </div>
+                        }
+
+                        <div class="d-flex flex-column align-items-center gap-3">
+                            <span class="badge @(Rental.IsActive ? "bg-success" : "bg-secondary") fs-6 px-4 py-2 rounded-pill">
+                                @(Rental.IsActive ? "Active" : "Inactive")
+                            </span>
+
+                            @if (Rental.IsActive)
+                            {
+                                <button class="btn btn-danger rounded-pill px-4" @onclick="DeactivateRental" disabled="@IsProcessing">
+                                    <i class="bi bi-x-circle me-2"></i>ปิดการใช้งาน
+                                </button>
+                            }
+                            @if (!Rental.IsActive)
+                            {
+                                <button class="btn btn-success rounded-pill px-4" @onclick="ActivateRental" disabled="@IsProcessing">
+                                    <i class="bi bi-check-circle me-2"></i>เปิดการใช้งาน
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="col-md-7 p-4">
+                        <div class="bg-white rounded-3 p-4 shadow-sm mb-4">
+                            <h5 class="text-primary mb-3 border-bottom border-primary pb-2">ข้อมูลผู้เช่า</h5>
+                            <div class="row g-3">
+                                <div class="col-12">
+                                    <strong class="text-secondary">ชื่อ-นามสกุล:</strong>
+                                    <span class="ms-2">@($"{Rental.User?.Prefix} {Rental.User?.FirstName} {Rental.User?.Lastname}")</span>
+                                </div>
+                                <div class="col-md-6">
+                                    <strong class="text-secondary">เบอร์โทร:</strong>
+                                    <span class="ms-2">@Rental.User?.Phone</span>
+                                </div>
+                                <div class="col-md-6">
+                                    <strong class="text-secondary">เลขบัตรประชาชน:</strong>
+                                    <span class="ms-2">@Rental.User?.NationalId</span>
+                                </div>
+                                <div class="col-12">
+                                    <strong class="text-secondary">ที่อยู่:</strong>
+                                    <span class="ms-2">@Rental.User?.Address</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-3 p-4 shadow-sm mb-4">
+                            <h5 class="text-primary mb-3 border-bottom border-primary pb-2">ข้อมูลห้อง</h5>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <strong class="text-secondary">หมายเลขห้อง:</strong>
+                                    <span class="ms-2 badge bg-light text-dark">@Rental.Room?.RoomNumber</span>
+                                </div>
+                                <div class="col-md-6">
+                                    <strong class="text-secondary">ประเภทห้อง:</strong>
+                                    <span class="ms-2">@Rental.Room?.RoomType?.TypeName</span>
+                                </div>
+                                <div class="col-md-6">
+                                    <strong class="text-secondary">ราคา/เดือน:</strong>
+                                    <span class="ms-2 text-success fw-bold">@($"{Rental.Room?.RoomType?.PricePerMonth:N0} บาท")</span>
+                                </div>
+                                <div class="col-md-6">
+                                    <strong class="text-secondary">วันที่เริ่มเช่า:</strong>
+                                    <span class="ms-2">@Rental.StartDate.ToString("dd MMMM yyyy", new CultureInfo("th-TH"))</span>
+                                </div>
+                            </div>
+
+                            @if (LatestBill != null)
+                            {
+                                <div class="mt-3 pt-3 border-top">
+                                    <strong class="text-secondary">สถานะการชำระเงินล่าสุด:</strong>
+                                    @if (LatestBill.IsPaid)
+                                    {
+                                        <span class="ms-2 badge bg-success">
+                                            <i class="bi bi-check-circle-fill me-1"></i> จ่ายแล้ว (@LatestBill.BillDate.ToString("dd MMMM yyyy", new CultureInfo("th-TH")))
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="ms-2 badge bg-danger">
+                                            <i class="bi bi-x-circle-fill me-1"></i> ยังไม่ชำระ
+                                        </span>
+                                    }
+                                </div>
+                            }
+                        </div>
+
+                        @if (MonthsOverdue > 0)
+                        {
+                            <div class="alert alert-warning border-0 rounded-3 mb-4" style="background: linear-gradient(135deg, #fff3cd 0%, #ffeaa7 100%);">
+                                <h6 class="text-warning mb-2">
+                                    <i class="bi bi-exclamation-triangle-fill me-2"></i>ค้างชำระทั้งหมด: @MonthsOverdue รายการ
+                                </h6>
+                            </div>
+                        }
+
+                        @if (UnpaidBills.Count > 0)
+                        {
+                            <div class="bg-white rounded-3 p-4 shadow-sm mb-4">
+                                <h5 class="text-danger mb-3 border-bottom border-danger pb-2">
+                                    <i class="bi bi-exclamation-circle me-2"></i>บิลที่ยังไม่ชำระ
+                                </h5>
+                                <div class="list-group list-group-flush">
+                                    @foreach (var bill in UnpaidBills)
+                                    {
+                                        <div class="list-group-item d-flex justify-content-between align-items-center bg-light border-0 rounded-2 mb-2">
+                                            <span class="text-secondary">
+                                                @bill.BillDate.ToString("MMMM yyyy", new CultureInfo("th-TH"))
+                                            </span>
+                                            <span class="badge bg-danger fs-6">@($"{bill.Amount:N0} บาท")</span>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="alert alert-success border-0 rounded-3 mb-4" style="background: linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%);">
+                                <i class="bi bi-check-circle-fill me-2"></i> ไม่มีรายการค้างชำระ
+                            </div>
+                        }
+
+                        <div class="text-center">
+                            <button class="btn btn-outline-primary rounded-pill px-4" @onclick="() => GoToHistory()">
+                                <i class="bi bi-clock-history me-2"></i> ดูประวัติบิล
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private RoomRental? Rental { get; set; }
+    private MonthlyBill? LatestBill { get; set; }
+    private List<MonthlyBill> UnpaidBills { get; set; } = new();
+    private int MonthsOverdue { get; set; } = 0;
+    private bool IsProcessing { get; set; } = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await _authProvider.GetAuthenticationStateAsync();
+        var user = auth.User;
+
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            Rental = await _roomRentalRepository.GetByIdWithDetailsAsync(Id);
+
+            if (Rental != null)
+            {
+                LatestBill = await _roomRentalRepository.GetLatestMonthlyBillByRentalIdAsync(Rental.Id);
+                MonthsOverdue = await CalculateMonthsOverdue(Rental.Id, Rental.StartDate);
+                UnpaidBills = await _roomRentalRepository.GetUnpaidBillsByRentalIdAsync(Rental.Id);
+            }
+        }
+
+        IsProcessing = false;
+    }
+
+    private async Task DeactivateRental()
+    {
+        if (Rental == null) return;
+
+        IsProcessing = true;
+        Rental.IsActive = false;
+        var result = await _roomRentalRepository.UpdateAsync(Rental);
+
+        if (result)
+        {
+            Rental = await _roomRentalRepository.GetByIdWithDetailsAsync(Id);
+        }
+        else
+        {
+            await _JS.InvokeVoidAsync("alert", "เกิดข้อผิดพลาดในการอัปเดตสถานะ");
+        }
+
+        IsProcessing = false;
+    }
+
+    private async Task ActivateRental()
+    {
+        if (Rental == null) return;
+
+        IsProcessing = true;
+        Rental.IsActive = true;
+        var result = await _roomRentalRepository.UpdateAsync(Rental);
+
+        if (result)
+        {
+            Rental = await _roomRentalRepository.GetByIdWithDetailsAsync(Id);
+        }
+        else
+        {
+            await _JS.InvokeVoidAsync("alert", "เกิดข้อผิดพลาดในการอัปเดตสถานะ");
+        }
+
+        IsProcessing = false;
+    }
+
+    private async Task<int> CalculateMonthsOverdue(int rentalId, DateTime startDate)
+    {
+        var unpaidBills = await _roomRentalRepository.GetUnpaidBillsByRentalIdAsync(rentalId);
+        return unpaidBills.Count;
+    }
+
+    void GoBack() => Navigation.NavigateTo("RoomRental/List/");
+    void GoToHistory() => Navigation.NavigateTo($"MyBilling/History/List/{Rental?.Id}");
+}

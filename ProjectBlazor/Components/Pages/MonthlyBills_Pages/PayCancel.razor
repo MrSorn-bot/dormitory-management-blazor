@@ -1,0 +1,19 @@
+﻿@page "/Billing/PayCancel/{roomRentalId:int}"
+@inject NavigationManager Navigation
+
+<PageTitle>การชำระเงินถูกยกเลิก</PageTitle>
+
+<div class="text-center mt-5">
+    <h3 class="text-danger mb-3">❌ คุณยกเลิกการชำระเงิน</h3>
+    <p>คุณสามารถกลับไปลองชำระเงินใหม่ได้ในภายหลัง</p>
+    <button class="btn btn-primary mt-3" @onclick="GoBack">กลับไปยังหน้าหลัก</button>
+</div>
+
+@code {
+    [Parameter] public int roomRentalId { get; set; }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"MyBilling/History/List/{roomRentalId}");
+    }
+}

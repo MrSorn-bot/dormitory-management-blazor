@@ -1,0 +1,292 @@
+﻿@page "/Building/create"
+@page "/Building/update/{Id:int}"
+
+@inject BuildingRepository _buildingRepository
+@inject NavigationManager _navigationManager
+@inject IWebHostEnvironment _webHostEnvironment
+@inject IJSRuntime _JS
+@inject IConfiguration config
+
+@if (IsProcessing)
+{
+    <div class="position-absolute w-75 h-75 d-flex flex-column align-items-center bg-white justify-content-center">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else
+{
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-black bg-gradient ml-0 py-3">
+            <div class="row">
+                <div class="col-12 text-center">
+                    <h2 class="text-white py-2">@(Id > 0 ? "แก้ไขอาคาร" : "เพิ่มอาคารใหม่")</h2>
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-4">
+            <EditForm Model="Building" OnValidSubmit="UpsertBuilding"
+                      AdditionalAttributes="@(new Dictionary<string, object> { { "enctype", "multipart/form-data" } })">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="border p-3 mt-4">
+                    <div class="form-floating py-3 col-12">
+                        <InputText @bind-Value="Building.BuildingName" class="form-control" id="BuildingName" placeholder="ชื่ออาคาร" />
+                        <label for="BuildingName">ชื่ออาคาร</label>
+                        <ValidationMessage For="@(() => Building.BuildingName)" />
+                    </div>
+
+                    <div class="form-floating py-3 col-12">
+                        <InputNumber @bind-Value="Building.NumberOfFloor" class="form-control" id="NumberOfFloor" placeholder="จำนวนชั้น" />
+                        <label for="NumberOfFloor">จำนวนชั้น</label>
+                        <ValidationMessage For="@(() => Building.NumberOfFloor)" />
+                    </div>
+
+                    <div class="form-floating py-3 col-12">
+                        <InputText @bind-Value="Building.Description" class="form-control" id="Description" placeholder="รายละเอียด" />
+                        <label for="Description">รายละเอียด</label>
+                        <ValidationMessage For="@(() => Building.Description)" />
+                    </div>
+
+                    <div class="form-floating py-3 col-12">
+                        <InputFile OnChange="LoadFiles" multiple accept=".png,.jpg,.jpeg" class="form-control" />
+                        <label>อัปโหลดรูปภาพ</label>
+
+                        @if (errors.Count > 0)
+                        {
+                            <h6 class="text-danger">ข้อผิดพลาด:</h6>
+                            <ul class="text-danger">
+                                @foreach (var error in errors)
+                                {
+                                    <li>@error</li>
+                                }
+                            </ul>
+                        }
+
+                        @if (!string.IsNullOrWhiteSpace(errorMessage))
+                        {
+                            <div class="text-danger mt-1">@errorMessage</div>
+                        }
+                    </div>
+
+                    @if (ExistingImages.Any())
+                    {
+                        <div class="row">
+                            @foreach (var url in ExistingImages)
+                            {
+                                <div class="col-md-3 py-2 position-relative">
+                                    <img src="@url" class="img-thumbnail" />
+                                    <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1"
+                                            @onclick="() => RemoveExistingImage(url)">
+                                        <i class="bi bi-x"></i>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <p>จำนวนรูปที่แสดงตัวอย่าง: @Base64Images.Count</p>
+                    <p>จำนวนไฟล์ที่เลือก: @SelectedFiles.Count</p>
+
+                    @if (Base64Images.Any())
+                    {
+                        <div class="row">
+                            @for (int i = 0; i < Base64Images.Count; i++)
+                            {
+                                var index = i;
+                                <div class="col-md-3 py-2 position-relative">
+                                    <img src="@Base64Images[index]" class="img-thumbnail" />
+                                    <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1"
+                                            @onclick="() => RemovePreviewImage(index)">
+                                        <i class="bi bi-x"></i>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div class="row mt-4">
+                        <div class="col-6 col-md-3">
+                            <button type="submit" class="btn btn-primary form-control" disabled="@IsProcessing">
+                                <i class="bi bi-floppy2-fill"></i> บันทึกข้อมูล
+                            </button>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <a href="building" class="btn btn-secondary form-control" disabled="@IsProcessing">
+                                <i class="bi bi-arrow-bar-left"></i> กลับไปหน้ารายการ
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Building Building { get; set; } = new();
+    private bool IsProcessing { get; set; } = true;
+
+    private List<(IBrowserFile file, byte[] content)> SelectedFiles { get; set; } = new();
+    private List<string> Base64Images { get; set; } = new();
+    private List<string> ExistingImages { get; set; } = new();
+
+    private const long MaxFileSize = 50 * 1024 * 1024;
+    private int MaxAllowedFiles = 10;
+    public string errorMessage { get; set; } = "";
+    private List<string> errors = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id > 0)
+        {
+            Building = await _buildingRepository.GetAsync(Id);
+            if (!string.IsNullOrWhiteSpace(Building.ImageUrls))
+            {
+                ExistingImages = Building.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+            }
+        }
+
+        IsProcessing = false;
+    }
+
+    private void RemoveExistingImage(string url)
+    {
+        ExistingImages.Remove(url);
+
+        var filePath = Path.Combine(_webHostEnvironment.WebRootPath, url.TrimStart('/'));
+        if (File.Exists(filePath))
+        {
+            try
+            {
+                File.Delete(filePath);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ไม่สามารถลบไฟล์: {filePath} - {ex.Message}");
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private void RemovePreviewImage(int index)
+    {
+        if (index >= 0 && index < Base64Images.Count)
+        {
+            Base64Images.RemoveAt(index);
+            if (index < SelectedFiles.Count)
+            {
+                SelectedFiles.RemoveAt(index);
+            }
+            StateHasChanged();
+        }
+    }
+
+    public async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        errors.Clear();
+
+        var files = e.GetMultipleFiles(MaxAllowedFiles);
+        if (files.Count > MaxAllowedFiles)
+        {
+            errors.Add($"สามารถเลือกได้สูงสุด {MaxAllowedFiles} ไฟล์ (คุณเลือก {files.Count})");
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            try
+            {
+                var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+                var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+                if (!allowedExtensions.Contains(ext))
+                {
+                    errors.Add($"ไฟล์ {file.Name} มีนามสกุลไม่ถูกต้อง");
+                    continue;
+                }
+
+                if (file.Size > MaxFileSize)
+                {
+                    errors.Add($"ไฟล์ {file.Name} มีขนาดเกิน 50MB");
+                    continue;
+                }
+
+                using var ms = new MemoryStream();
+                await file.OpenReadStream(MaxFileSize).CopyToAsync(ms);
+                var fileBytes = ms.ToArray();
+                var base64 = $"data:{file.ContentType};base64,{Convert.ToBase64String(fileBytes)}";
+
+                Base64Images.Add(base64);
+                SelectedFiles.Add((file, fileBytes));
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"เกิดข้อผิดพลาดกับไฟล์ {file.Name}: {ex.Message}");
+            }
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task UpsertBuilding()
+    {
+        IsProcessing = true;
+        errorMessage = string.Empty;
+
+        if (await _buildingRepository.IsNameDuplicateAsync(Building.BuildingName, Building.Id == 0 ? null : Building.Id))
+        {
+            errorMessage = "ชื่ออาคารนี้มีอยู่แล้ว กรุณาใช้ชื่ออื่น";
+            await _JS.InvokeVoidAsync("Swal.fire", "ข้อผิดพลาด", errorMessage, "error");
+            IsProcessing = false;
+            return;
+        }
+
+        try
+        {
+            SelectedFiles ??= new List<(IBrowserFile file, byte[] content)>();
+            ExistingImages ??= new List<string>();
+
+            Building.UpdatedAt = DateTime.UtcNow;
+            if (Building.Id == 0)
+            {
+                Building.CreatedAt = DateTime.UtcNow;
+            }
+
+            var allImages = new List<string>(ExistingImages);
+            if (SelectedFiles.Any())
+            {
+                var uploadedPaths = await _buildingRepository.SaveImagesAsync(SelectedFiles);
+                allImages.AddRange(uploadedPaths);
+            }
+
+            Building.ImageUrls = allImages.Any() ? string.Join(';', allImages) : null;
+
+            if (Building.Id == 0)
+            {
+                await _buildingRepository.CreateAsync(Building);
+            }
+            else
+            {
+                await _buildingRepository.UpdateAsync(Building);
+            }
+
+            await _JS.InvokeVoidAsync("Swal.fire", "สำเร็จ", "บันทึกข้อมูลอาคารเรียบร้อยแล้ว", "success");
+            _navigationManager.NavigateTo("building");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+            await _JS.InvokeVoidAsync("Swal.fire", "ข้อผิดพลาด", errorMessage, "error");
+        }
+        finally
+        {
+            IsProcessing = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+}

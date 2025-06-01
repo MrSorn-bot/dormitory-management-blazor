@@ -1,0 +1,55 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+	<PropertyGroup>
+		<TargetFramework>net9.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<UserSecretsId>aspnet-ProjectBlazor-b76a1e09-7c3b-4ebe-b028-dd85bdba39ce</UserSecretsId>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Remove="Components\Pages\IssueReports_Pages\**" />
+		<Compile Remove="wwwroot\uploads\**" />
+		<Content Remove="Components\Pages\IssueReports_Pages\**" />
+		<Content Remove="wwwroot\uploads\**" />
+		<EmbeddedResource Remove="Components\Pages\IssueReports_Pages\**" />
+		<EmbeddedResource Remove="wwwroot\uploads\**" />
+		<None Remove="Components\Pages\IssueReports_Pages\**" />
+		<None Remove="wwwroot\uploads\**" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="DinkToPdf" Version="1.0.8" />
+		<PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="9.0.0" />
+		<PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="9.0.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.4" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.0" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.0" />
+		<PackageReference Include="Stripe.net" Version="48.1.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Folder Include="wwwroot\Images\RoomType\" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Content Update="Components\Pages\Home\HomeBuildingDetail.razor">
+			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+		</Content>
+		<Content Update="Components\Pages\Home\HomeFloorDetail.razor">
+			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+		</Content>
+		<Content Update="Components\Pages\RoomRental_Pages\MyRoomRentalList.razor">
+			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+		</Content>
+	</ItemGroup>
+
+	<!-- ✅ Add libwkhtmltox.dll inclusion -->
+	<ItemGroup>
+		<None Include="libwkhtmltox.dll">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+		</None>
+	</ItemGroup>
+
+</Project>

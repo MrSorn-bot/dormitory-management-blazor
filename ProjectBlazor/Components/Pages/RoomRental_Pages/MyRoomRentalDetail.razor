@@ -1,0 +1,231 @@
+﻿@page "/MyRoomRental/Detail/{Id:int}"
+
+@using System.Globalization
+@using System.Threading
+
+@inject RoomRentalRepository _roomRentalRepository
+@inject IJSRuntime _JS
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider _authProvider
+
+<PageTitle>ข้อมูลการเช่าห้อง</PageTitle>
+
+@if (IsProcessing)
+{
+    <div class="position-fixed top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-light bg-opacity-75" style="z-index: 1000;">
+        <div class="spinner-border text-warning mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
+        <h5 class="text-secondary">กำลังโหลดข้อมูล...</h5>
+    </div>
+}
+else if (Rental == null)
+{
+    <div class="alert alert-warning mt-5 text-center">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i> คุณยังไม่มีข้อมูลการเช่าห้อง
+    </div>
+}
+else
+{
+    <div class="container py-4">
+
+        <button class="btn btn-outline-secondary mb-3" @onclick="GoBack">
+            <i class="bi bi-arrow-left-circle me-2"></i> กลับไปยังรายการเช่าห้อง
+        </button>
+
+        <div class="card shadow-lg border-0 rounded-4">
+            <div class="card-header bg-dark text-white text-center position-relative py-4">
+                <h2 class="fw-bold">ข้อมูลการเช่าห้อง</h2>
+            </div>
+
+            <div class="card-body bg-light p-4">
+                <div class="row g-4">
+                    <div class="col-md-5 d-flex flex-column align-items-center">
+
+                        @if (!string.IsNullOrWhiteSpace(Rental.Room?.RoomType?.ImageUrls))
+                        {
+                            var roomImages = Rental.Room.RoomType.ImageUrls.Split(';', StringSplitOptions.RemoveEmptyEntries);
+                            if (roomImages.Length > 0)
+                            {
+                                <div class="text-center mb-3">
+                                    <h5 class="text-secondary">รูปภาพห้อง</h5>
+                                    <div class="d-flex flex-wrap justify-content-center" style="gap: 0.5rem;">
+                                        @foreach (var rimg in roomImages)
+                                        {
+                                            <img src="@rimg" alt="Room Image" class="img-thumbnail shadow-sm"
+                                                 style="width: 180px; height: 135px; object-fit: cover;" />
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="text-muted fst-italic mb-3"
+                                 style="height: 270px; width: 100%; display: flex; align-items: center; justify-content: center; border: 1px dashed #ccc;">
+                                ไม่มีรูปภาพ
+                            </div>
+                        }
+
+                        <div>
+                            @if (Rental.IsActive)
+                            {
+                                <span class="badge bg-success fs-6 px-3 py-2">กำลังเช่าอยู่</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary fs-6 px-3 py-2">สิ้นสุดการเช่า</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="col-md-7">
+                        <h5><strong>ผู้เช่า:</strong> @($"{Rental.User?.Prefix} {Rental.User?.FirstName} {Rental.User?.Lastname}")</h5>
+                        <p><strong>เบอร์โทร:</strong> @Rental.User?.Phone</p>
+                        <p><strong>เลขบัตรประชาชน:</strong> @Rental.User?.NationalId</p>
+                        <p><strong>ที่อยู่:</strong> @Rental.User?.Address</p>
+
+                        <hr />
+
+                        <h5><strong>ห้อง:</strong> @Rental.Room?.RoomNumber</h5>
+                        <p><strong>ประเภทห้อง:</strong> @Rental.Room?.RoomType?.TypeName</p>
+                        <p><strong>ราคา/เดือน:</strong> @($"{Rental.Room?.RoomType?.PricePerMonth:N0} บาท")</p>
+
+                        @{
+                            var dueDate = Rental.StartDate.AddDays(30);
+                            var daysLeft = (dueDate - DateTime.Now).Days;
+                            var price = Rental.Room?.RoomType?.PricePerMonth ?? 0;
+                        }
+
+                        <p><strong>วันที่เริ่มเช่า:</strong> @ToThaiDate(Rental.StartDate)</p>
+                        <p><strong>วันที่สิ้นสุด:</strong> @ToThaiDate(dueDate)</p>
+
+                        @if (daysLeft > 0)
+                        {
+                            <p><strong>เหลือเวลาอีก:</strong> @daysLeft วัน</p>
+                            <p><strong>ยอดเงินที่ต้องชำระ:</strong> @($"{price:N0} บาท")</p>
+                        }
+                        else
+                        {
+                            <p class="text-danger"><strong>เกินกำหนดชำระแล้ว</strong></p>
+                            <p><strong>ยอดเงินที่ต้องชำระ:</strong> @($"{price:N0} บาท")</p>
+                        }
+
+                        @if (LatestBill != null)
+                        {
+                            <p>
+                                <strong>สถานะการชำระเงินล่าสุด:</strong>
+                                @if (LatestBill.IsPaid)
+                                {
+                                    <span class="text-success">
+                                        <i class="bi bi-check-circle-fill me-1"></i> จ่ายแล้ว (วันที่ @ToThaiDate(LatestBill.BillDate))
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-danger">
+                                        <i class="bi bi-x-circle-fill me-1"></i> ยังไม่ชำระ
+                                    </span>
+                                }
+                            </p>
+                        }
+                        else
+                        {
+                            <p>
+                                <strong>สถานะการชำระเงิน:</strong>
+                                <span class="text-muted">
+                                    <i class="bi bi-info-circle-fill me-1"></i> ไม่มีข้อมูลบิล
+                                </span>
+                            </p>
+                        }
+
+                        <hr />
+
+                        @if (Rental.IsActive)
+                        {
+                            <p>
+                                <strong>จำนวนเดือนที่ค้างชำระ:</strong>
+                                <span class="fw-bold @(MonthsOverdue > 0 ? "text-danger" : "text-success")">@MonthsOverdue เดือน</span>
+                            </p>
+
+                            <div class="d-flex gap-2 flex-wrap">
+                                <button class="btn btn-warning" @onclick="() => GoToMyBillList(Rental.Id)">
+                                    <i class="bi bi-cash-coin me-1"></i> จ่ายเงิน
+                                </button>
+
+                                <button class="btn btn-outline-secondary" @onclick="() => GoToHistory(Rental.Id)">
+                                    <i class="bi bi-clock-history me-1"></i> ดูประวัติบิล
+                                </button>
+
+                                <button class="btn btn-danger" @onclick="@(() => Navigation.NavigateTo("MyReport/List"))">
+                                    <i class="bi bi-exclamation-triangle me-1"></i> แจ้งปัญหา
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+
+    [Parameter]
+    public int Id { get; set; }
+
+    private MonthlyBill? LatestBill { get; set; }
+    private bool IsProcessing { get; set; } = true;
+    private RoomRental? Rental { get; set; }
+
+    private int MonthsOverdue { get; set; } = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await _authProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity != null && user.Identity.IsAuthenticated)
+        {
+            Rental = await _roomRentalRepository.GetByIdWithDetailsAsync(Id);
+
+            if (Rental != null)
+            {
+                LatestBill = await _roomRentalRepository.GetLatestMonthlyBillByRentalIdAsync(Rental.Id);
+                MonthsOverdue = await CalculateMonthsOverdue(Rental.Id, Rental.StartDate);
+            }
+        }
+
+        IsProcessing = false;
+    }
+
+    private async Task<int> CalculateMonthsOverdue(int rentalId, DateTime startDate)
+    {
+        var today = DateTime.Today;
+        var totalMonths = (today.Year - startDate.Year) * 12 + today.Month - startDate.Month;
+
+        if (totalMonths < 0)
+            totalMonths = 0;
+
+        var paidMonths = await _roomRentalRepository.CountPaidBillsAsync(rentalId);
+
+        var overdue = totalMonths - paidMonths;
+        if (overdue < 0)
+            overdue = 0;
+
+        return overdue;
+    }
+
+    private string ToThaiDate(DateTime date)
+    {
+        var thaiCulture = new CultureInfo("th-TH");
+        thaiCulture.DateTimeFormat.Calendar = new ThaiBuddhistCalendar();
+        return date.ToString("d MMMM yyyy", thaiCulture); // เช่น 1 มิถุนายน 2567
+    }
+
+    void GoBack() => Navigation.NavigateTo("MyRoomRental/List");
+
+    void GoToPayment(int rentalId) => Navigation.NavigateTo($"Billing/Pay/{rentalId}");
+
+    void GoToMyBillList(int rentalId) => Navigation.NavigateTo($"MyBill/List/{rentalId}");
+
+    void GoToHistory(int rentalId) => Navigation.NavigateTo($"MyBilling/History/List/{rentalId}");
+}

@@ -1,0 +1,192 @@
+﻿@page "/building"
+
+@inject IJSRuntime _JS
+@inject BuildingRepository _buildingRepository
+@inject NavigationManager _navigationManager
+
+@if (IsProcessing)
+{
+    <div class="position-absolute w-75 h-75 d-flex flex-column align-items-center bg-white justify-content-center">
+        <img src="images/loading.gif" alt="กำลังโหลด" />
+    </div>
+}
+else
+{
+    <div class="card shadow border-0 mt-4">
+        <div class="card-header bg-black bg-gradient ml-0 py-3">
+            <div class="row">
+                <div class="col-12 text-center">
+                    <h2 class="text-white py-2">รายการอพาร์ตเมนต์</h2>
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-4">
+            <div class="row pb-3">
+                <div class="col-12 text-end">
+                    <a href="building/create" class="btn btn-lg btn-secondary" style="width:250px;">
+                        <i class="bi bi-plus-square"></i> เพิ่มอาคารใหม่
+                    </a>
+                </div>
+            </div>
+            @if (Buildings.Any())
+            {
+                <table class="table table-bordered table-hover table-striped align-middle">
+                    <thead class="table-dark text-center">
+                        <tr>
+                            <th>รูปภาพ</th>
+                            <th>ชื่ออาคาร</th>
+                            <th>จำนวนชั้น</th>
+                            <th>คำอธิบาย</th>
+                            <th>วันที่สร้าง</th>
+                            <th>อัปเดตล่าสุด</th>
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var obj in Buildings)
+                        {
+                            <tr>
+                                <td class="text-center">
+                                    @if (!string.IsNullOrWhiteSpace(obj.ImageUrls))
+                                    {
+                                        var imageUrls = obj.ImageUrls
+                                        .Split(';', StringSplitOptions.RemoveEmptyEntries)
+                                        .Select(url => url.TrimStart('/'))
+                                        .ToList();
+
+                                        var previewImages = imageUrls.Take(2).ToList();
+                                        var hasMoreImages = imageUrls.Count > 2;
+
+                                        <div class="d-flex flex-wrap justify-content-center gap-1">
+                                            @foreach (var url in previewImages)
+                                            {
+                                                <img src="@url"
+                                                     alt="รูปตัวอย่าง"
+                                                     class="img-thumbnail"
+                                                     style="width: 60px; height: 45px; object-fit: cover;" />
+                                            }
+
+                                            @if (hasMoreImages)
+                                            {
+                                                <button class="btn btn-sm btn-outline-secondary"
+                                                        @onclick="() => ShowImageModal(imageUrls)">
+                                                    +@($"{imageUrls.Count - 2}") รูปเพิ่มเติม
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span>ไม่มีรูปภาพ</span>
+                                    }
+                                </td>
+
+                                <td>@obj.BuildingName</td>
+                                <td>@obj.NumberOfFloor</td>
+                                <td class="description-clamp">@obj.Description</td>
+                                <td>@ToThaiDateTime(obj.CreatedAt)</td>
+                                <td>@ToThaiDateTime(obj.UpdatedAt)</td>
+                                <td class="text-center">
+                                    <a href="buildingDetail/@obj.Id" class="btn btn-success btn-sm">
+                                        <i class="bi bi-eye"></i> รายละเอียดอาคาร
+                                    </a>
+
+                                    <a href="building/update/@obj.Id" class="btn btn-warning btn-sm">
+                                        <i class="bi bi-pencil-square"></i> แก้ไข
+                                    </a>
+                                    <button class="btn btn-danger btn-sm" @onclick="() => HandleDelete(obj.Id)">
+                                        <i class="bi bi-trash3"></i> ลบ
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                @if (ShowModal)
+                {
+                    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.6);">
+                        <div class="modal-dialog modal-lg modal-dialog-centered">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title">รูปภาพทั้งหมด</h5>
+                                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <div class="d-flex flex-wrap gap-2 justify-content-center">
+                                        @foreach (var imageUrl in ModalImageUrls)
+                                        {
+                                            <img src="@imageUrl"
+                                                 alt="รูปขนาดเต็ม"
+                                                 class="img-thumbnail"
+                                                 style="width: 120px; height: 90px; object-fit: cover;" />
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="text-center text-muted">ไม่พบข้อมูลอาคาร</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsProcessing { get; set; } = true;
+    private IEnumerable<Building> Buildings { get; set; } = new List<Building>();
+    private int DeleteBuildingID { get; set; } = 0;
+
+    private bool ShowModal = false;
+    private List<string> ModalImageUrls = new();
+
+    private void ShowImageModal(List<string> imageUrls)
+    {
+        ModalImageUrls = imageUrls;
+        ShowModal = true;
+    }
+
+    private void CloseModal()
+    {
+        ShowModal = false;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBuildings();
+        IsProcessing = false;
+    }
+
+    private async Task LoadBuildings()
+    {
+        Buildings = await _buildingRepository.GetAllAsync();
+        StateHasChanged();
+    }
+
+    private async void HandleDelete(int id)
+    {
+        var isConfirmed = await _JS.InvokeAsync<bool>("showDeleteConfirmation");
+
+        if (isConfirmed)
+        {
+            DeleteBuildingID = id;
+            await DeleteConfirmedAsync();
+        }
+    }
+
+    private async Task DeleteConfirmedAsync()
+    {
+        await _buildingRepository.DeleteAsync(DeleteBuildingID);
+        await LoadBuildings();
+    }
+
+    private string ToThaiDateTime(DateTime dt)
+    {
+        var thaiYear = dt.Year + 543;
+        return dt.ToString($"dd/MM/{thaiYear} HH:mm");
+    }
+}

@@ -1,0 +1,152 @@
+﻿@page "/floor/create/{BuildingId:int}"
+@page "/floor/update/{FloorId:int}"
+@inject FloorRepository _floorRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _JS
+
+@if (IsProcessing)
+{
+    <div class="d-flex justify-content-center align-items-center vh-100 bg-white">
+        <img src="images/loading.gif" alt="กำลังโหลด..." />
+    </div>
+}
+else
+{
+    <div class="container mt-4">
+        <div class="card shadow-lg border-0">
+            <div class="card-header bg-dark text-white text-center py-3">
+                <h2>@(FloorId > 0 ? "แก้ไขข้อมูลชั้น" : "เพิ่มชั้นใหม่")</h2>
+            </div>
+            <div class="card-body">
+                <EditForm Model="Floor" OnValidSubmit="UpsertFloor">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <div class="border rounded p-4 bg-light">
+
+                        <div class="form-floating mb-3">
+                            <InputSelect @bind-Value="Floor.FloorNumber" class="form-select" id="FloorNumber">
+                                <option value="">-- กรุณาเลือกหมายเลขชั้น --</option>
+                                @foreach (var floor in FloorOptions)
+                                {
+                                    <option value="@floor">ชั้นที่ @floor</option>
+                                }
+                            </InputSelect>
+                            <label for="FloorNumber">หมายเลขชั้น</label>
+                            <ValidationMessage For="@(() => Floor.FloorNumber)" />
+                        </div>
+
+                        <div class="form-floating mb-4">
+                            <InputNumber @bind-Value="Floor.RoomCount" class="form-control" placeholder="จำนวนห้อง" />
+                            <label for="RoomCount">จำนวนห้องที่ต้องมีในชั้นนี้</label>
+                            <ValidationMessage For="@(() => Floor.RoomCount)" />
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-3">
+                                <button type="submit" class="btn btn-primary w-100" disabled="@IsProcessing">
+                                    <i class="bi bi-floppy2-fill me-1"></i> บันทึก
+                                </button>
+                            </div>
+                            <div class="col-md-3">
+                                <a href="buildingDetail/@BuildingId" class="btn btn-secondary w-100">
+                                    <i class="bi bi-arrow-left-circle me-1"></i> กลับไปยังรายการชั้น
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int BuildingId { get; set; }
+
+    [Parameter] public int FloorId { get; set; }
+
+    private List<int> FloorOptions { get; set; } = new();
+    private Floor Floor { get; set; } = new();
+    private bool IsProcessing { get; set; } = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (FloorId == 0)
+        {
+            // สร้างใหม่
+            Floor = new Floor { BuildingId = BuildingId };
+
+            var usedFloors = await _floorRepository.GetUsedFloorNumbersAsync(BuildingId);
+            var maxFloor = await _floorRepository.GetBuildingMaxFloorAsync(BuildingId);
+
+            FloorOptions = Enumerable.Range(1, maxFloor + 1)
+                                     .Where(f => !usedFloors.Contains(f))
+                                     .ToList();
+
+            Floor.FloorNumber = FloorOptions.Any() ? FloorOptions.First() : maxFloor + 1;
+        }
+        else
+        {
+            // แก้ไข
+            Floor = await _floorRepository.GetByIdAsync(FloorId);
+            if (Floor == null)
+            {
+                await _JS.InvokeVoidAsync("Swal.fire", "เกิดข้อผิดพลาด", "ไม่พบข้อมูลชั้นที่ต้องการแก้ไข", "error");
+                _navigationManager.NavigateTo($"buildingDetail/{BuildingId}");
+                return;
+            }
+
+            BuildingId = Floor.BuildingId;
+
+            var usedFloors = await _floorRepository.GetUsedFloorNumbersAsync(BuildingId);
+            var maxFloor = await _floorRepository.GetBuildingMaxFloorAsync(BuildingId);
+
+            FloorOptions = Enumerable.Range(1, maxFloor + 1)
+                                     .Where(f => !usedFloors.Contains(f) || f == Floor.FloorNumber)
+                                     .ToList();
+        }
+
+        IsProcessing = false;
+    }
+
+    private async Task UpsertFloor()
+    {
+        IsProcessing = true;
+
+        try
+        {
+            int existingRoomCount = await _floorRepository.GetRoomCountForFloorAsync(Floor.Id);
+
+            if (Floor.RoomCount < existingRoomCount)
+            {
+                await _JS.InvokeVoidAsync("Swal.fire",
+                    "ไม่สามารถบันทึกได้",
+                    $"จำนวนห้องที่ระบุ น้อยกว่าจำนวนห้องที่มีอยู่แล้ว ({existingRoomCount} ห้อง)",
+                    "error");
+                IsProcessing = false;
+                return;
+            }
+
+            if (Floor.Id == 0)
+            {
+                await _floorRepository.CreateAsync(Floor);
+            }
+            else
+            {
+                await _floorRepository.UpdateAsync(Floor);
+            }
+
+            await _JS.InvokeVoidAsync("Swal.fire", "สำเร็จ", "บันทึกข้อมูลชั้นเรียบร้อยแล้ว", "success");
+            _navigationManager.NavigateTo($"buildingDetail/{BuildingId}");
+        }
+        catch (Exception ex)
+        {
+            await _JS.InvokeVoidAsync("Swal.fire", "เกิดข้อผิดพลาด", ex.Message, "error");
+        }
+        finally
+        {
+            IsProcessing = false;
+        }
+    }
+}
